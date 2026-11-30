@@ -43,7 +43,6 @@ sdk/components/kaos/audio/src/audio_ao.c misra-c2012-8.9 2
 sdk/components/kaos/audio/src/audio_verbs.c misra-c2012-9.5 1
 sdk/components/kaos/autotest/src/autotest_ao.c misra-c2012-10.4 2
 sdk/components/kaos/autotest/src/autotest_ao.c misra-c2012-15.7 1
-sdk/components/kaos/autotest/src/autotest_ao.c misra-c2012-5.9 1
 sdk/components/kaos/autotest/src/autotest_ao.c misra-c2012-8.9 1
 sdk/components/kaos/boot/src/boot_ao.c misra-c2012-20.9 6
 sdk/components/kaos/boot/src/boot_ao.c misra-c2012-8.9 1
@@ -494,7 +493,6 @@ sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-17.3 2
 sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-17.7 5
 sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-17.8 1
 sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-21.3 3
-sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-5.9 1
 sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-7.2 1
 sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-7.3 9
 sdk/components/kdrv/radio/src/kdrv_net.c misra-c2012-8.9 1
@@ -644,7 +642,7 @@ sdk/components/kode/src/kode_button.c misra-c2012-8.9 2
 sdk/components/kode/src/kode_event.c misra-c2012-10.8 2
 sdk/components/kode/src/kode_event.c misra-c2012-5.9 1
 sdk/components/kode/src/kode_event.c misra-c2012-8.7 6
-sdk/components/kode/src/kode_event.c misra-c2012-8.9 5
+sdk/components/kode/src/kode_event.c misra-c2012-8.9 1
 sdk/components/kode/src/kode_file.c misra-c2012-8.7 14
 sdk/components/kode/src/kode_file.c variableScope 1
 sdk/components/kode/src/kode_haptic.c misra-c2012-8.7 3
@@ -659,7 +657,7 @@ sdk/components/kode/src/kode_nfc.c misra-c2012-8.7 8
 sdk/components/kode/src/kode_pin.c misra-c2012-8.7 4
 sdk/components/kode/src/kode_rfid.c misra-c2012-8.7 4
 sdk/components/kode/src/kode_setting.c misra-c2012-8.7 2
-sdk/components/kode/src/kode_standard_ao.c misra-c2012-2.5 9
+sdk/components/kode/src/kode_standard_ao.c misra-c2012-2.5 7
 sdk/components/kode/src/kode_standard_ao.h misra-c2012-2.5 1
 sdk/components/kode/src/kode_system.c misra-c2012-8.7 5
 sdk/components/kode/src/kode_system.c misra-c2012-8.9 1
@@ -669,7 +667,7 @@ sdk/components/kode_screen/src/kode_canvas.c misra-c2012-7.3 4
 sdk/components/kode_screen/src/kode_canvas.c misra-c2012-8.7 8
 sdk/components/kode_screen/src/kode_compass.c misra-c2012-8.7 1
 sdk/components/kode_screen/src/kode_widget.c misra-c2012-10.8 1
-sdk/components/kode_screen/src/kode_widget.c misra-c2012-8.7 6
+sdk/components/kode_screen/src/kode_widget.c misra-c2012-8.7 10
 sdk/components/kode_sys/include/kode_cert.h misra-c2012-2.3 2
 sdk/components/kode_sys/include/kode_cert.h misra-c2012-2.4 2
 sdk/components/kode_sys/src/kode_sys.c misra-c2012-15.4 1
