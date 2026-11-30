@@ -57,7 +57,7 @@ run_suite kgui_fluid test_kgui_fluid.c ../kgui_fluid.c -lm
 run_suite kgui_welcome test_kgui_welcome.c ../kgui_welcome.c
 
 # The system cards' words read two enums and one call of kaos.h, and the Kode
-# ecosystem row a third enum, whose QP and FreeRTOS the host has not got: they
+# online row a third enum, whose QP and FreeRTOS the host has not got: they
 # are cut out of the SDK's own sources.
 kaos="$sdk/kaos/core/include/kaos.h"
 boot="$sdk/kaos/boot/src/boot_ao.c"
@@ -95,7 +95,7 @@ run_suite kgui_wface test_kgui_wface.c ../kgui_wface.c
 run_suite kgui_pack_fit test_kgui_pack_fit.c ../kgui_pack_fit.c
 
 # The radios' rows: their words read kdrv_wifi.h's reasons, and the Kode
-# ecosystem row's press the channel's states from the cut kaos.h.
+# online row's press the channel's states from the cut kaos.h.
 run_suite kgui_wifi -I"$sdk/kdrv/radio/include" -I"$out/kaos" test_kgui_wifi.c ../kgui_wifi.c
 # The update service's answer, About's row and the card at boot: no SDK
 # header at all.

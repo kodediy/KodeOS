@@ -36,11 +36,11 @@ void test_reset_why_busy(void)
 
 void test_reset_why_says_what_is_gone_and_what_stays(void)
 {
-    TEST_ASSERT_EQUAL_STRING(KGUI_RESET_NO_RADIO,
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi did not answer.\nNothing was erased.\nRestart, then try again.",
                              kgui_reset_why((uint8_t)KBOOT_RESET_STEP_LINK, (uint32_t)KODE_ERROR));
     TEST_ASSERT_EQUAL_STRING(KGUI_RESET_NO_INSTALL,
                              kgui_reset_why((uint8_t)KBOOT_RESET_STEP_INSTALL, (uint32_t)KODE_IO_ERROR));
-    TEST_ASSERT_EQUAL_STRING(KGUI_RESET_RADIO_QUIT,
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi stopped.\nApps and settings stay.\nRestart, then try again.",
                              kgui_reset_why((uint8_t)KBOOT_RESET_STEP_WIPE, (uint32_t)KODE_ERROR));
     TEST_ASSERT_EQUAL_STRING(KGUI_RESET_APPS_STAY,
                              kgui_reset_why((uint8_t)KBOOT_RESET_STEP_APPS, (uint32_t)KODE_TIMEOUT));
