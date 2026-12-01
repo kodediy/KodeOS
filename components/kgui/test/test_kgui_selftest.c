@@ -91,10 +91,8 @@ void test_the_longest_verdict_fits_its_buffer(void)
 /* A tally whose passes and failures outnumber its rows judges nothing it has not got. */
 void test_a_tally_that_does_not_add_up_has_none_unchecked(void)
 {
-    kgui_selftest_tally_t const t = tally_of(2U, 2U, 1U);
-
-    TEST_ASSERT_EQUAL_UINT8(0U, kgui_selftest_unchecked(&t));
     expect_verdict(2U, 2U, 1U, "1 problem");
+    expect_verdict(2U, 2U, 1U + 2U, "3 problems");
 }
 
 void test_a_small_buffer_is_cut_and_terminated(void)
@@ -117,28 +115,6 @@ void test_no_buffer_is_left_alone(void)
     kgui_selftest_verdict(&t, NULL, sizeof(out));
     kgui_selftest_verdict(&t, out, 0U);
     TEST_ASSERT_EQUAL_INT8(GUARD_BYTE, (int8_t)out[0]);
-}
-
-/* ---- All good ---- */
-
-void test_all_good_only_when_every_row_passed(void)
-{
-    kgui_selftest_tally_t const none     = tally_of(0U, 0U, 0U);
-    kgui_selftest_tally_t const all      = tally_of(ROWS_USER, ROWS_USER, 0U);
-    kgui_selftest_tally_t const unjudged = tally_of(ROWS_USER, ROWS_USER - 1U, 0U);
-    kgui_selftest_tally_t const failed   = tally_of(ROWS_USER, ROWS_USER - 1U, 1U);
-
-    TEST_ASSERT_FALSE(kgui_selftest_all_good(&none));
-    TEST_ASSERT_TRUE(kgui_selftest_all_good(&all));
-    TEST_ASSERT_FALSE(kgui_selftest_all_good(&unjudged));
-    TEST_ASSERT_FALSE(kgui_selftest_all_good(&failed));
-}
-
-void test_unchecked_counts_what_neither_passed_nor_failed(void)
-{
-    kgui_selftest_tally_t const t = tally_of(ROWS_USER, ROWS_USER - GUIDED_ROWS - 1U, 1U);
-
-    TEST_ASSERT_EQUAL_UINT8(GUIDED_ROWS, kgui_selftest_unchecked(&t));
 }
 
 /* ---- The footer ---- */
@@ -168,6 +144,53 @@ void test_the_footer_after_a_failure_says_what_to_do(void)
                              kgui_selftest_footer(&t));
 }
 
+/* ---- The Settings row ---- */
+
+/** @brief What the Settings row says of a tally, in a buffer of the size the header names. */
+static void expect_row(uint8_t rows, uint8_t passed, uint8_t failed, const char *want)
+{
+    kgui_selftest_tally_t const t = tally_of(rows, passed, failed);
+    char                        out[KGUI_SELFTEST_ROW_MAX];
+
+    kgui_selftest_row(&t, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING(want, out);
+}
+
+void test_the_row_before_any_run(void)
+{
+    expect_row(0U, 0U, 0U, "Never run");
+}
+
+void test_the_row_after_a_run_says_its_verdict(void)
+{
+    expect_row(ROWS_USER, ROWS_USER, 0U, "Last run: all good");
+    expect_row(ROWS_USER, ROWS_USER - 1U, 1U, "Last run: 1 problem");
+    expect_row(ROWS_USER, ROWS_USER - 2U, 2U, "Last run: 2 problems");
+    expect_row(ROWS_USER, ROWS_USER - GUIDED_ROWS, 0U, "Last run: 4 untested");
+}
+
+/* As the page does: the failures, and not the rows nobody judged with them. */
+void test_the_row_counts_the_failures_alone(void)
+{
+    expect_row(ROWS_USER, ROWS_USER - GUIDED_ROWS - 2U, 2U, "Last run: 2 problems");
+}
+
+void test_the_longest_row_fits_its_buffer(void)
+{
+    expect_row(ROWS_MOST, 0U, 0U, "Last run: 255 untested");
+}
+
+void test_a_row_with_no_buffer_is_left_alone(void)
+{
+    kgui_selftest_tally_t const t = tally_of(ROWS_USER, ROWS_USER, 0U);
+    char                        out[1];
+
+    out[0] = (char)GUARD_BYTE;
+    kgui_selftest_row(&t, NULL, sizeof(out));
+    kgui_selftest_row(&t, out, 0U);
+    TEST_ASSERT_EQUAL_INT8(GUARD_BYTE, (int8_t)out[0]);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -181,10 +204,13 @@ int main(void)
     RUN_TEST(test_a_tally_that_does_not_add_up_has_none_unchecked);
     RUN_TEST(test_a_small_buffer_is_cut_and_terminated);
     RUN_TEST(test_no_buffer_is_left_alone);
-    RUN_TEST(test_all_good_only_when_every_row_passed);
-    RUN_TEST(test_unchecked_counts_what_neither_passed_nor_failed);
     RUN_TEST(test_the_footer_before_any_run);
     RUN_TEST(test_the_footer_with_no_failure);
     RUN_TEST(test_the_footer_after_a_failure_says_what_to_do);
+    RUN_TEST(test_the_row_before_any_run);
+    RUN_TEST(test_the_row_after_a_run_says_its_verdict);
+    RUN_TEST(test_the_row_counts_the_failures_alone);
+    RUN_TEST(test_the_longest_row_fits_its_buffer);
+    RUN_TEST(test_a_row_with_no_buffer_is_left_alone);
     return UNITY_END();
 }

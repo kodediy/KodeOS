@@ -271,9 +271,9 @@ void test_row_words(void)
     char text[KGUI_OSREL_TEXT_MAX];
 
     kgui_osrel_row_text(KGUI_OSREL_ROW_NONE, NULL, text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("No image on the card", text);
+    TEST_ASSERT_EQUAL_STRING("No update on the card", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CARD, "0.1.2", text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("kodeos.bin on the card", text);
+    TEST_ASSERT_EQUAL_STRING("Update on the card", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "0.1.2", text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("kodeOS 0.1.2 available", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CHARGE, "0.1.2", text, sizeof(text));

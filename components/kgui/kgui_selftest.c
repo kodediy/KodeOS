@@ -7,12 +7,14 @@
 
 #include <stdio.h>
 
-bool kgui_selftest_all_good(const kgui_selftest_tally_t *t)
-{
-    return (0U < t->rows) && (t->rows == t->passed) && (0U == t->failed);
-}
-
-uint8_t kgui_selftest_unchecked(const kgui_selftest_tally_t *t)
+/**
+ * @brief The rows nobody judged: no answer came, what a row needs was not
+ *        there, or a state this build does not know.
+ *
+ * @param t The tally.
+ * @return The rows that neither passed nor failed; 0 when the two outnumber the rows.
+ */
+static uint8_t selftest_unchecked(const kgui_selftest_tally_t *t)
 {
     uint32_t const judged = (uint32_t)t->passed + (uint32_t)t->failed;
     uint8_t        none   = 0U;
@@ -26,7 +28,7 @@ uint8_t kgui_selftest_unchecked(const kgui_selftest_tally_t *t)
 
 void kgui_selftest_verdict(const kgui_selftest_tally_t *t, char *out, size_t cap)
 {
-    uint8_t const unchecked = kgui_selftest_unchecked(t);
+    uint8_t const unchecked = selftest_unchecked(t);
 
     if ( (NULL == out) || (0U == cap) )
     {
@@ -52,6 +54,36 @@ void kgui_selftest_verdict(const kgui_selftest_tally_t *t, char *out, size_t cap
     else
     {
         (void)snprintf(out, cap, "%s", KGUI_SELFTEST_ALL_GOOD);
+    }
+}
+
+void kgui_selftest_row(const kgui_selftest_tally_t *t, char *out, size_t cap)
+{
+    uint8_t const unchecked = selftest_unchecked(t);
+
+    if ( (NULL == out) || (0U == cap) )
+    {
+        return;
+    }
+    if ( 0U == t->rows )
+    {
+        (void)snprintf(out, cap, "%s", KGUI_SELFTEST_NEVER);
+    }
+    else if ( 0U < t->failed )
+    {
+        char verdict[KGUI_SELFTEST_VERDICT_MAX];
+
+        kgui_selftest_verdict(t, verdict, sizeof(verdict));
+        (void)snprintf(out, cap, "Last run: %s", verdict);
+    }
+    else if ( 0U < unchecked )
+    {
+        /* "not checked" does not fit the row after "Last run: ". */
+        (void)snprintf(out, cap, "Last run: %u untested", (unsigned)unchecked);
+    }
+    else
+    {
+        (void)snprintf(out, cap, "Last run: all good");
     }
 }
 

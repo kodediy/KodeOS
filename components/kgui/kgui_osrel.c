@@ -354,7 +354,7 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
     switch ( row )
     {
         case KGUI_OSREL_ROW_CARD: {
-            (void)snprintf(out, size, "kodeos.bin on the card");
+            (void)snprintf(out, size, "Update on the card");
             break;
         }
         case KGUI_OSREL_ROW_AVAILABLE: {
@@ -383,7 +383,7 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
         }
         case KGUI_OSREL_ROW_NONE:
         default: {
-            (void)snprintf(out, size, "No image on the card");
+            (void)snprintf(out, size, "No update on the card");
             break;
         }
     }

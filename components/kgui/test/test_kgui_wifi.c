@@ -8,6 +8,7 @@
 
 #include "unity.h"
 
+#include "kaos.h"
 #include "kdrv_wifi.h"
 #include "kgui_wifi.h"
 
@@ -201,6 +202,75 @@ void test_a_sweep_the_pages_own_join_ended_is_asked_again_soon(void)
     TEST_ASSERT_EQUAL_INT(KGUI_SCAN_NEXT_SOON, kgui_wifi_scan_next(false, true, true));
 }
 
+void test_a_press_on_a_channel_that_is_not_trying_asks_it_to_join(void)
+{
+    /* Off, waiting out a failed try, refused, or with no identity: nothing is
+     * under way, so the press is `chan=on`, which joins or tries again now. */
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_OFF));
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_WAITING));
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_REFUSED));
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_NO_IDENTITY));
+}
+
+void test_a_press_on_a_channel_joining_or_up_asks_it_to_leave(void)
+{
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_OFF, kgui_wifi_chan_press((uint8_t)CHAN_JOINING));
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_OFF, kgui_wifi_chan_press((uint8_t)CHAN_UP));
+    /* A state this build does not know is a channel at work: the press leaves. */
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_OFF, kgui_wifi_chan_press(UINT8_MAX));
+}
+
+void test_a_press_with_no_network_asks_nothing(void)
+{
+    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_NO_NET, kgui_wifi_chan_press((uint8_t)CHAN_NO_NET));
+}
+
+/* Weak under the number the failed join's words already use, and no lower. */
+void test_a_network_is_weak_under_its_number(void)
+{
+    TEST_ASSERT_TRUE(kgui_wifi_weak(false, -76));
+    TEST_ASSERT_FALSE(kgui_wifi_weak(false, -75));
+    TEST_ASSERT_TRUE(kgui_wifi_weak(false, (int8_t)(KGUI_WIFI_WEAK_DBM - 1)));
+    TEST_ASSERT_FALSE(kgui_wifi_weak(false, (int8_t)KGUI_WIFI_WEAK_DBM));
+    TEST_ASSERT_FALSE(kgui_wifi_weak(false, (int8_t)KGUI_WIFI_RSSI_NONE));
+}
+
+/* A strength that moves a decibel about the number does not change the word. */
+void test_a_weak_network_stays_weak_until_it_climbs_its_margin(void)
+{
+    int8_t const clear = (int8_t)(KGUI_WIFI_WEAK_DBM + KGUI_WIFI_WEAK_MARGIN_DB);
+
+    TEST_ASSERT_TRUE(kgui_wifi_weak(true, -71));
+    TEST_ASSERT_FALSE(kgui_wifi_weak(true, -70));
+    TEST_ASSERT_TRUE(kgui_wifi_weak(true, (int8_t)KGUI_WIFI_WEAK_DBM));
+    TEST_ASSERT_TRUE(kgui_wifi_weak(true, (int8_t)(clear - 1)));
+    TEST_ASSERT_FALSE(kgui_wifi_weak(true, clear));
+    TEST_ASSERT_FALSE(kgui_wifi_weak(true, (int8_t)KGUI_WIFI_RSSI_NONE));
+}
+
+void test_a_networks_row_says_what_it_is(void)
+{
+    TEST_ASSERT_EQUAL_STRING("Connected", kgui_wifi_net_words(KGUI_NET_LINKED, false));
+    TEST_ASSERT_EQUAL_STRING("Saved, in range", kgui_wifi_net_words(KGUI_NET_SAVED_NEAR, false));
+    TEST_ASSERT_EQUAL_STRING("Open", kgui_wifi_net_words(KGUI_NET_OPEN, false));
+    TEST_ASSERT_EQUAL_STRING("Password", kgui_wifi_net_words(KGUI_NET_SECURED, false));
+}
+
+void test_a_weak_networks_row_says_so(void)
+{
+    TEST_ASSERT_EQUAL_STRING("Connected, low signal", kgui_wifi_net_words(KGUI_NET_LINKED, true));
+    TEST_ASSERT_EQUAL_STRING("Saved, low signal", kgui_wifi_net_words(KGUI_NET_SAVED_NEAR, true));
+    TEST_ASSERT_EQUAL_STRING("Open, low signal", kgui_wifi_net_words(KGUI_NET_OPEN, true));
+    TEST_ASSERT_EQUAL_STRING("Password, low signal", kgui_wifi_net_words(KGUI_NET_SECURED, true));
+}
+
+/* A network nobody hears has no strength to speak of. */
+void test_a_saved_network_out_of_range_is_saved_alone(void)
+{
+    TEST_ASSERT_EQUAL_STRING("Saved", kgui_wifi_net_words(KGUI_NET_SAVED, false));
+    TEST_ASSERT_EQUAL_STRING("Saved", kgui_wifi_net_words(KGUI_NET_SAVED, true));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -221,5 +291,13 @@ int main(void)
     RUN_TEST(test_a_sweep_ended_for_a_newer_request_is_not_asked_again_at_once);
     RUN_TEST(test_a_refused_or_failed_sweep_is_asked_again_soon);
     RUN_TEST(test_a_sweep_the_pages_own_join_ended_is_asked_again_soon);
+    RUN_TEST(test_a_press_on_a_channel_that_is_not_trying_asks_it_to_join);
+    RUN_TEST(test_a_press_on_a_channel_joining_or_up_asks_it_to_leave);
+    RUN_TEST(test_a_press_with_no_network_asks_nothing);
+    RUN_TEST(test_a_network_is_weak_under_its_number);
+    RUN_TEST(test_a_weak_network_stays_weak_until_it_climbs_its_margin);
+    RUN_TEST(test_a_networks_row_says_what_it_is);
+    RUN_TEST(test_a_weak_networks_row_says_so);
+    RUN_TEST(test_a_saved_network_out_of_range_is_saved_alone);
     return UNITY_END();
 }

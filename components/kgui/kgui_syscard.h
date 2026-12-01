@@ -144,9 +144,9 @@ bool kgui_crit_waits(bool locked, bool system, bool yields, bool guided, bool pa
 #define KGUI_RESET_NO_WELCOME  "The welcome app is not on this Kode" /**< Why, when the welcome app is neither installed nor on the card. */
 #define KGUI_RESET_BUSY        "Busy: try again in a moment"         /**< Why, when the board could not take the request. */
 #define KGUI_RESET_NOTHING     "Nothing was erased.\nRestart the Kode,\nthen try again."               /**< Why, stopped before anything went. */
-#define KGUI_RESET_NO_RADIO    "The radio did not answer.\nNothing was erased.\nRestart, then try again." /**< Why, stopped at the C5's link. */
+#define KGUI_RESET_NO_RADIO    "Wi-Fi did not answer.\nNothing was erased.\nRestart, then try again." /**< Why, stopped at the C5's link. */
 #define KGUI_RESET_NO_INSTALL  "The welcome app did not\ngo in. Your data is here.\nTry again."        /**< Why, stopped writing the welcome app. */
-#define KGUI_RESET_RADIO_QUIT  "The radio stopped.\nApps and settings stay.\nRestart, then try again." /**< Why, stopped at the C5's wipe. */
+#define KGUI_RESET_RADIO_QUIT  "Wi-Fi stopped.\nApps and settings stay.\nRestart, then try again." /**< Why, stopped at the C5's wipe. */
 #define KGUI_RESET_APPS_STAY   "Networks are gone.\nApps and settings stay.\nRestart, then try again."  /**< Why, stopped removing the apps. */
 #define KGUI_RESET_FILES_STAY  "Networks and apps gone.\nSettings stay.\nRestart, then try again."     /**< Why, stopped taking the apps' files off the media. */
 #define KGUI_RESET_SOME_STAY   "Networks and apps gone.\nSome settings stay.\nRestart, then try again." /**< Why, stopped erasing the settings. */

@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "kaos.h"
 #include "kdrv_wifi.h"
 
 const char *kgui_radio_words(kgui_radio_view_t const *v)
@@ -60,6 +61,17 @@ const char *kgui_ble_pair_words(bool open, bool wait, bool linked)
     return words;
 }
 
+bool kgui_wifi_weak(bool was, int8_t rssi)
+{
+    int32_t under = (int32_t)KGUI_WIFI_WEAK_DBM;
+
+    if ( was )
+    {
+        under += (int32_t)KGUI_WIFI_WEAK_MARGIN_DB;
+    }
+    return (int32_t)rssi < under;
+}
+
 bool kgui_wifi_fail_is_password(uint8_t fail, int8_t rssi)
 {
     bool password = false;
@@ -74,13 +86,60 @@ bool kgui_wifi_fail_is_password(uint8_t fail, int8_t rssi)
         /* The handshake did not finish. The stack gives one reason for a
          * wrong password and for a signal that went during it: a network
          * heard weakly lost the signal, any other had the password wrong. */
-        password = ((int8_t)KGUI_WIFI_RSSI_NONE == rssi) || ((int8_t)KGUI_WIFI_WEAK_DBM <= rssi);
+        password = !kgui_wifi_weak(false, rssi);
     }
     else
     {
         /* Not the password's doing. */
     }
     return password;
+}
+
+const char *kgui_wifi_net_words(kgui_net_t net, bool weak)
+{
+    const char *words;
+
+    switch ( net )
+    {
+        case KGUI_NET_LINKED: {
+            words = "Connected";
+            if ( weak )
+            {
+                words = "Connected, low signal";
+            }
+            break;
+        }
+        case KGUI_NET_SAVED_NEAR: {
+            words = "Saved, in range";
+            if ( weak )
+            {
+                words = "Saved, low signal";
+            }
+            break;
+        }
+        case KGUI_NET_OPEN: {
+            words = "Open";
+            if ( weak )
+            {
+                words = "Open, low signal";
+            }
+            break;
+        }
+        case KGUI_NET_SECURED: {
+            words = "Password";
+            if ( weak )
+            {
+                words = "Password, low signal";
+            }
+            break;
+        }
+        case KGUI_NET_SAVED:
+        default: {
+            words = "Saved";
+            break;
+        }
+    }
+    return words;
 }
 
 const char *kgui_wifi_fail_words(uint8_t fail, int8_t rssi)
@@ -164,4 +223,24 @@ kgui_scan_next_t kgui_wifi_scan_next(bool ok, bool cut, bool own_join)
         next = KGUI_SCAN_NEXT_SOON;
     }
     return next;
+}
+
+kgui_chan_press_t kgui_wifi_chan_press(uint8_t state)
+{
+    kgui_chan_press_t press = KGUI_CHAN_PRESS_OFF;
+
+    if ( ((uint8_t)CHAN_OFF == state) || ((uint8_t)CHAN_WAITING == state)
+         || ((uint8_t)CHAN_REFUSED == state) || ((uint8_t)CHAN_NO_IDENTITY == state) )
+    {
+        press = KGUI_CHAN_PRESS_ON;
+    }
+    else if ( (uint8_t)CHAN_NO_NET == state )
+    {
+        press = KGUI_CHAN_PRESS_NO_NET;
+    }
+    else
+    {
+        /* Joining, up, or a state this build does not know: the press leaves. */
+    }
+    return press;
 }
