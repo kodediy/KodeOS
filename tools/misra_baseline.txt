@@ -153,8 +153,6 @@ sdk/components/kaos/nfc/src/nfc_ao.c misra-c2012-5.7 4
 sdk/components/kaos/nfc/src/nfc_ao.c misra-c2012-5.9 12
 sdk/components/kaos/nfc/src/nfc_ao.c misra-c2012-8.9 2
 sdk/components/kaos/nfc/src/nfc_verbs.c misra-c2012-15.7 1
-sdk/components/kaos/nfc/src/nfc_verbs.c misra-c2012-5.9 1
-sdk/components/kaos/nfc/src/nfc_verbs.c misra-c2012-8.9 1
 sdk/components/kaos/power/src/power_ao.c constParameterPointer 2
 sdk/components/kaos/power/src/power_ao.c misra-c2012-10.1 3
 sdk/components/kaos/power/src/power_ao.c misra-c2012-10.4 2
@@ -394,7 +392,7 @@ sdk/components/kdrv/motion/src/kdrv_qmi8658.c misra-c2012-8.9 1
 sdk/components/kdrv/nfc/include/knfc_mfc.h misra-c2012-2.5 1
 sdk/components/kdrv/nfc/include/knfc_mfc_dict.h misra-c2012-8.11 1
 sdk/components/kdrv/nfc/src/kdrv_st25r3916.c duplicateExpression 2
-sdk/components/kdrv/nfc/src/kdrv_st25r3916.c misra-c2012-10.8 2
+sdk/components/kdrv/nfc/src/kdrv_st25r3916.c misra-c2012-10.8 1
 sdk/components/kdrv/nfc/src/kdrv_st25r3916.c misra-c2012-11.8 2
 sdk/components/kdrv/nfc/src/kdrv_st25r3916.c misra-c2012-15.7 1
 sdk/components/kdrv/nfc/src/kdrv_st25r3916.c misra-c2012-17.1 3
@@ -412,16 +410,13 @@ sdk/components/kdrv/nfc/src/knfc_crypto1.c misra-c2012-10.1 2
 sdk/components/kdrv/nfc/src/knfc_crypto1.c misra-c2012-17.8 5
 sdk/components/kdrv/nfc/src/knfc_emu_img.c misra-c2012-10.8 1
 sdk/components/kdrv/nfc/src/knfc_mfc.c misra-c2012-10.7 2
-sdk/components/kdrv/nfc/src/knfc_ndef.c misra-c2012-10.4 2
 sdk/components/kdrv/nfc/src/knfc_ndef.c misra-c2012-10.8 1
-sdk/components/kdrv/nfc/src/knfc_ndef.c misra-c2012-15.4 1
 sdk/components/kdrv/nfc/src/knfc_ndef.c misra-c2012-17.8 1
 sdk/components/kdrv/nfc/src/knfc_ndef.c misra-c2012-18.4 2
 sdk/components/kdrv/nfc/src/knfc_ndef.c misra-c2012-8.7 1
 sdk/components/kdrv/nfc/src/knfc_ndef.c misra-c2012-8.9 2
 sdk/components/kdrv/nfc/src/knfc_tag.c misra-c2012-10.8 1
-sdk/components/kdrv/nfc/src/knfc_tag.c misra-c2012-15.4 1
-sdk/components/kdrv/nfc/src/knfc_tag.c misra-c2012-2.5 3
+sdk/components/kdrv/nfc/src/knfc_tag.c misra-c2012-2.5 2
 sdk/components/kdrv/nfc/src/knfc_tag.c misra-c2012-2.7 1
 sdk/components/kdrv/nfc/src/knfc_tag.c misra-c2012-8.9 2
 sdk/components/kdrv/ov5640/include/kdrv_ov5640.h misra-c2012-2.5 3
@@ -541,9 +536,7 @@ sdk/components/kdrv/rfid/src/krfid_wave.c variableScope 4
 sdk/components/kdrv/station/include/kdrv_dock_loop.h misra-c2012-2.3 1
 sdk/components/kdrv/station/include/kdrv_dock_loop.h misra-c2012-2.4 1
 sdk/components/kdrv/station/src/kdrv_pcf8574.c misra-c2012-8.7 1
-sdk/components/kdrv/station/src/kdrv_station_i2c.c misra-c2012-11.5 2
-sdk/components/kdrv/station/src/kdrv_station_i2c.c unreadVariable 1
-sdk/components/kdrv/station/src/kdrv_station_i2c.c variableScope 1
+sdk/components/kdrv/station/src/kdrv_station_i2c.c misra-c2012-11.5 1
 sdk/components/kdrv/storage/src/kdrv_fs.c misra-c2012-10.2 1
 sdk/components/kdrv/storage/src/kdrv_fs.c misra-c2012-5.9 1
 sdk/components/kdrv/storage/src/kdrv_fs.c redundantInitialization 1
@@ -681,9 +674,8 @@ sdk/components/kode_sys/src/kode_sys_ir.c misra-c2012-8.7 4
 sdk/components/kode_sys/src/kode_sys_ir.c misra-c2012-8.9 6
 sdk/components/kode_sys/src/kode_sys_mqtt.c misra-c2012-8.7 1
 sdk/components/kode_sys/src/kode_sys_net.c misra-c2012-11.5 3
-sdk/components/kode_sys/src/kode_sys_nfc.c misra-c2012-5.9 1
 sdk/components/kode_sys/src/kode_sys_nfc.c misra-c2012-8.7 6
-sdk/components/kode_sys/src/kode_sys_nfc.c misra-c2012-8.9 7
+sdk/components/kode_sys/src/kode_sys_nfc.c misra-c2012-8.9 4
 sdk/components/kode_sys/src/kode_sys_nvs.c misra-c2012-17.3 2
 sdk/components/kode_sys/src/kode_sys_nvs.c misra-c2012-5.9 1
 sdk/components/kode_sys/src/kode_sys_rfid.c misra-c2012-5.9 1
