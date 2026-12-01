@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The launcher's folder art: one colour emoji a folder, as ARGB8888 C images.
+"""The launcher's folder art: one colour emoji a folder, as RGB565A8 C images.
 
     tools/folder_art.py                  write glyphs/kgui_folder_<key>.c and kgui_folder_art.{h,c}
     tools/folder_art.py --check          exit 1 when a file on disk is not what this script draws
@@ -14,9 +14,17 @@ grid. The image is the emoji alone, on transparent, and that is how a folder
 stands on the page. The screen draws the Off Grey disc under the folder in
 focus only, dark so that every colour of an emoji stands off it.
 
+Two drawings wear a lighter colour than Fluent's, out of the violets of the
+same set. Music is #c790f1 and not #402a32, which reads at 1.6:1 on the black
+page and 1.1:1 on the disc. Maker's plug is #8d65c5 and not #533566, at 2.1:1
+and 1.4:1.
+
 Each is drawn at 8x and brought down in premultiplied alpha, so an edge
 against the transparent ground stays clean and the alpha stays straight. Fully
-transparent pixels are written as 0,0,0,0.
+transparent pixels are written as 0.
+
+The colour goes out in 16 bits, the glass's own depth, so a picture takes 6,912
+bytes and not ARGB8888's 9,216 and the screen shows the same.
 
 Needs cairosvg and Pillow, and an interpreter that keeps DYLD_* for cairosvg,
 as tools/glyphgen.py explains:
@@ -82,24 +90,30 @@ def render(key):
 
 
 def c_image(key, image):
-    """The picture as a C image: B, G, R, A in memory, LVGL's ARGB8888."""
+    """The picture as a C image: the colour in RGB565, low byte first, then the alpha, LVGL's RGB565A8."""
     sym = f"kgui_folder_{key}"
-    r, g, b, a = image.split()
-    data = Image.merge("RGBA", (b, g, r, a)).tobytes()
-    stride = SIZE * 4
-    rows = ["    " + ",".join(f"0x{v:02x}" for v in data[i:i + stride]) + "," for i in range(0, len(data), stride)]
+    rgba = image.tobytes()
+    colour = bytearray()
+    for i in range(0, len(rgba), 4):
+        r, g, b = rgba[i:i + 3]
+        colour += ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3).to_bytes(2, "little")
+    stride = SIZE * 2
+    lines = [colour[i:i + stride] for i in range(0, len(colour), stride)]
+    alpha = rgba[3::4]
+    lines += [alpha[i:i + SIZE] for i in range(0, len(alpha), SIZE)]
+    rows = ["    " + ",".join(f"0x{v:02x}" for v in line) + "," for line in lines]
     return f'''/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Written by tools/folder_art.py: never by hand. */
 #include "lvgl.h"
 
-static const uint8_t {sym}_map[] = {{
+static const LV_ATTRIBUTE_MEM_ALIGN uint8_t {sym}_map[] = {{
 ''' + "\n".join(rows) + f'''
 }};
 
 const lv_image_dsc_t {sym} = {{
   .header = {{
     .magic = LV_IMAGE_HEADER_MAGIC,
-    .cf = LV_COLOR_FORMAT_ARGB8888,
+    .cf = LV_COLOR_FORMAT_RGB565A8,
     .flags = 0,
     .w = {SIZE},
     .h = {SIZE},

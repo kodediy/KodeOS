@@ -397,7 +397,8 @@ Licence text: see "SIL Open Font License 1.1" in the licence-text section below.
 21. Fluent Emoji
 ================================================================================
 Version:   twenty-one emoji of the Flat style, as bitmap pictures: the
-           launcher's folders (components/kgui/glyphs/assets/folder_*.svg)
+           launcher's folders (components/kgui/glyphs/assets/folder_*.svg);
+           Musical notes and Electric plug in a lighter colour
 Upstream:  https://github.com/microsoft/fluentui-emoji
 SPDX:      MIT
 
