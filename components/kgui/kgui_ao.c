@@ -6287,9 +6287,8 @@ static lv_color_t gui_light_ground(const GuiFace *face)
     if ( face->icon_ok )
     {
         /* An app's own picture stands on the row grey, as in the apocrifa:
-         * a light icon on Medium Grey read at 1.3:1 and vanished, and the
-         * folders, Medium Grey with ink glyphs, are told from apps by it
-         * (review of 5-nov). */
+         * a light icon on Medium Grey read at 1.3:1 and vanished (review of
+         * 5-nov). */
         return KUI_COLOR_SURFACE;
     }
     if ( gui_face_tinted(face) )
@@ -6343,9 +6342,8 @@ static void gui_group_mono(Gui const * const me, uint8_t g, char *out)
 /**
  * @brief Whether a row is a folder that wears its own drawing.
  *
- * Such a row says where the focus is with its disc and not with the ring: its
- * emoji stands bare on the page, and the Off Grey disc is drawn under the one
- * in focus (gui_row_light()).
+ * Its emoji stands bare on the page, and the Off Grey disc is drawn under the
+ * one in focus, inside the ring (gui_row_light()).
  *
  * @param me  The AO.
  * @param row Which row; under 0 and out-of-range rows are no folder.
@@ -7065,9 +7063,7 @@ static void gui_list_place(Gui * const me)
         if ( kgui_list_ring_place(&me->list,
                                  kgui_round_px(kgui_rows_light_y(me->list_u, me->row_count)),
                                  (0U < me->row_count) && !gui_shelf_on(me)
-                                 && !(me->shelf_ring_down && gui_shelf_shown(me))
-                                 /* A folder with a drawing says it with its disc. */
-                                 && !gui_row_has_art(me, gui_light_row(me))) )
+                                 && !(me->shelf_ring_down && gui_shelf_shown(me))) )
         {
             moved = true;
         }
