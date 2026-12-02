@@ -20,10 +20,6 @@
 #define CLOCK_LEAP_CENTURY 100
 /** ...unless it is divisible by this as well. */
 #define CLOCK_LEAP_400     400
-/** Microseconds in a second. */
-#define CLOCK_US_PER_S     1000000ULL
-/** Microseconds in a millisecond. */
-#define CLOCK_US_PER_MS    1000ULL
 
 /** @brief One zone: the words its row shows and the POSIX TZ string. */
 typedef struct {
@@ -173,7 +169,7 @@ bool kgui_clock_step(struct tm *t, kgui_clock_field_t field, int8_t dir)
     return moved;
 }
 
-bool kgui_clock_utc_of(struct tm const *local, uint32_t later_s, int64_t *utc_s)
+bool kgui_clock_utc_of(struct tm const *local, int64_t *utc_s)
 {
     struct tm t;
     int64_t   when;
@@ -188,7 +184,7 @@ bool kgui_clock_utc_of(struct tm const *local, uint32_t later_s, int64_t *utc_s)
     /* mktime()'s -1 for a time it cannot convert is below the floor too.
      * The floor is khal_time_wall_known()'s: a second the clock counts as
      * known is after it, never on it. */
-    when       = (int64_t)mktime(&t) + (int64_t)later_s;
+    when       = (int64_t)mktime(&t);
     if ( ((int64_t)KODE_CLOCK_KNOWN_AFTER_S < when) && (KGUI_CLOCK_UTC_END_S > when) )
     {
         *utc_s = when;
@@ -210,11 +206,11 @@ bool kgui_clock_step_to(struct tm const *from, kgui_clock_field_t field, int8_t 
     {
         return false;
     }
-    known = kgui_clock_utc_of(from, 0U, &was);
+    known = kgui_clock_utc_of(from, &was);
     t     = *from;
     if ( kgui_clock_step(&t, field, dir) )
     {
-        ok = kgui_clock_utc_of(&t, 0U, &when);
+        ok = kgui_clock_utc_of(&t, &when);
     }
     if ( ok && known && (was == when) && (KGUI_CLOCK_HOUR == field) )
     {
@@ -223,7 +219,7 @@ bool kgui_clock_step_to(struct tm const *from, kgui_clock_field_t field, int8_t 
         ok = false;
         if ( kgui_clock_step(&t, field, dir) )
         {
-            ok = kgui_clock_utc_of(&t, 0U, &when) && (was != when);
+            ok = kgui_clock_utc_of(&t, &when) && (was != when);
         }
     }
     if ( ok )
@@ -233,25 +229,9 @@ bool kgui_clock_step_to(struct tm const *from, kgui_clock_field_t field, int8_t 
     return ok;
 }
 
-bool kgui_clock_hand_holds(int64_t set_s, uint32_t since_ms, uint64_t wall_us)
+bool kgui_clock_by_hand(bool auto_row, bool auto_on)
 {
-    uint64_t expect;
-    uint64_t off;
-
-    if ( 0 > set_s )
-    {
-        return false;
-    }
-    expect = ((uint64_t)set_s * CLOCK_US_PER_S) + ((uint64_t)since_ms * CLOCK_US_PER_MS);
-    if ( wall_us >= expect )
-    {
-        off = wall_us - expect;
-    }
-    else
-    {
-        off = expect - wall_us;
-    }
-    return KGUI_CLOCK_HAND_SLACK_US >= off;
+    return (!auto_row) || (!auto_on);
 }
 
 uint8_t kgui_clock_zone_find(const char *tz)

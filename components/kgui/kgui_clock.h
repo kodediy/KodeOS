@@ -29,9 +29,6 @@ extern "C" {
 /** The first second past KGUI_CLOCK_YEAR_MAX, UTC (2106-01-01T00:00:00Z):
  *  a host case holds it to the year. */
 #define KGUI_CLOCK_UTC_END_S 4291747200LL
-/** How far the clock may stand from where the Time page left it and still be
- *  the page's: one second either way, in microseconds. */
-#define KGUI_CLOCK_HAND_SLACK_US 1000000ULL
 /** What struct tm's tm_year counts from. */
 #define KGUI_CLOCK_TM_YEAR0  1900
 /** Months in a year. */
@@ -80,20 +77,18 @@ uint8_t kgui_clock_month_days(int32_t year, int32_t mon);
 bool kgui_clock_step(struct tm *t, kgui_clock_field_t field, int8_t dir);
 
 /**
- * @brief The UTC second a local time names, in the zone in force, later by
- *        @p later_s.
+ * @brief The UTC second a local time names, in the zone in force.
  *
  * mktime() decides summer time (tm_isdst -1), so a reading inside a spring
  * gap moves forward by the gap. The seconds are @p local's own.
  *
  * @param local   The local time; not written.
- * @param later_s Seconds to add: how long ago @p local was read.
  * @param utc_s   Receives the second, on true.
  * @return false when the C library cannot convert it, or when the result
  *         is not after KODE_CLOCK_KNOWN_AFTER_S (the clock would not count it
  *         as known, khal_time_wall_known()) or not before KGUI_CLOCK_UTC_END_S.
  */
-bool kgui_clock_utc_of(struct tm const *local, uint32_t later_s, int64_t *utc_s);
+bool kgui_clock_utc_of(struct tm const *local, int64_t *utc_s);
 
 /**
  * @brief Step one row of a local time, as a press does, and say which UTC
@@ -117,19 +112,17 @@ bool kgui_clock_step_to(struct tm const *from, kgui_clock_field_t field, int8_t 
                         int64_t *utc_s);
 
 /**
- * @brief Whether the wall clock still stands where the Time page left it.
+ * @brief Whether the Time page shows the rows that set the clock by hand.
  *
- * The page notes the second it set and when (khal_time_ms()); a clock that
- * has run on from there, give or take KGUI_CLOCK_HAND_SLACK_US, is still the
- * page's. One the console, the Kode channel or a time server wrote since is
- * not, and a change of zone moves its hour instead of keeping its reading.
+ * Only while nothing else sets it: in a build with `time_auto` (AO_Net's),
+ * while it is off; in a build with no time client, always. With it on, the
+ * network's answer would undo the rows' work.
  *
- * @param set_s    The UTC second the page set.
- * @param since_ms Milliseconds since it set it.
- * @param wall_us  The wall clock now, UTC microseconds (khal_time_wall_us()).
- * @return true while the clock is where the page left it.
+ * @param auto_row The build has the `time_auto` setting.
+ * @param auto_on  It is on.
+ * @return true when the Hour, Minute, Day, Month and Year rows show.
  */
-bool kgui_clock_hand_holds(int64_t set_s, uint32_t since_ms, uint64_t wall_us);
+bool kgui_clock_by_hand(bool auto_row, bool auto_on);
 
 /* ---- The zones ---- */
 

@@ -1514,6 +1514,7 @@ typedef enum {
 #define GUI_TAG_TIME_DAY      93U   /* Time: the day, stepped               */
 #define GUI_TAG_TIME_MONTH    94U   /* Time: the month, stepped             */
 #define GUI_TAG_TIME_YEAR     95U   /* Time: the year, stepped              */
+#define GUI_TAG_TIME_AUTO     96U   /* Time: set automatically, a switch    */
 #define GUI_TIME_VALUE_MAX    12U   /* the words under a row of Time        */
 #define GUI_TIME_NOON         12    /* the hour a clock never told starts from */
 #define GUI_US_PER_S          1000000ULL /* microseconds in a second        */
@@ -1657,7 +1658,7 @@ static const GuiListPage s_list_pages[] = {
 
 /**
  * @brief The sequence numbers this AO puts on its requests of `vol`, of
- *        `off_after`, of `chan` and of `haptic`.
+ *        `off_after`, of `chan`, of `haptic` and of `time_auto`.
  *
  * The console numbers its own from 1 and only takes the answer to the one in
  * flight; the top bit keeps these out of its way, and says in the answer
@@ -1672,6 +1673,9 @@ static const GuiListPage s_list_pages[] = {
 #define GUI_HAPTIC_KEY     "haptic"      /**< The scale on the buzzes apps ask for, AO_Haptic's setting. */
 #define GUI_HAPTIC_SEQ_SET 0x80000006U   /**< Set that scale and keep it. */
 #define GUI_VIB_SCALE_UNSENT 0xFFU       /**< No scale has been asked of AO_Haptic this boot: above every scale. */
+#define GUI_TIME_AUTO_KEY  "time_auto"   /**< Whether a time server sets the clock, AO_Net's setting. */
+#define GUI_TIME_AUTO_SEQ_READ 0x80000007U /**< Ask whether a time server sets the clock. */
+#define GUI_TIME_AUTO_SEQ_SET  0x80000008U /**< Switch it and keep it. */
 #define GUI_ZONE_SEQ_BASE  0x80000100U   /**< kgui's own `zone` requests start here: the top half, which the console's counter never reaches. */
 #define GUI_ZONE_SEQ_MASK  0x0000FFFFU   /**< How far they count before they wrap. */
 
@@ -2627,15 +2631,11 @@ typedef struct {
     bool      zone_migrate; /**< kgui/zone was on the store at boot: the
                              *   boot's read decides its copy
                              *   (gui_zone_migrate()). */
-    bool      time_by_hand; /**< The Time page set the clock this boot and
-                             *   nobody wrote it since: a new zone keeps the
-                             *   local time it reads (gui_time_hand_holds()). */
-    int64_t   hand_s;       /**< The UTC second the page set last. */
-    uint32_t  hand_ms;      /**< When it set it (khal_time_ms()). */
-    bool      zone_keep;    /**< The Time page asked for a zone and keeps
-                             *   zone_keep_tm across it (gui_time_keep_local()). */
-    struct tm zone_keep_tm; /**< The local time read as that zone was asked. */
-    uint32_t  zone_keep_ms; /**< When it was read (khal_time_ms()). */
+    bool      time_auto;    /**< `time_auto` as AO_Net last answered: a
+                             *   time server sets the clock, and the Time
+                             *   page hides the rows that set it by hand
+                             *   (gui_time_auto_answer()). On until the
+                             *   boot's read answers, as the setting is. */
 
     /* KODY ON THE FACE. One player for the whole boot, made in ui_build()
      * inside face_scene - NULL when it could not be, and then the face is
@@ -3425,10 +3425,9 @@ static void gui_time_follow(Gui * const me);
 static void gui_time_now(Gui const * const me, struct tm *t);
 static void gui_time_words(struct tm const *t, kgui_clock_field_t field, char *out, size_t cap);
 static void gui_time_set(Gui * const me, int64_t when);
-static void gui_time_hand_note(Gui * const me, int64_t when);
-static bool gui_time_hand_holds(Gui * const me);
+static bool gui_time_auto_send(bool set, bool on);
+static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const a);
 static bool gui_time_zone_step(Gui * const me, int8_t step);
-static void gui_time_keep_local(Gui * const me);
 static uint32_t gui_time_minute(Gui const * const me);
 #if CONFIG_KODEOS_BLE
 static const char *gui_ble_name_shown(Gui const * const me);
@@ -27945,31 +27944,51 @@ static const GuiTimeRow s_time_rows[] = {
 #define GUI_TIME_ROWS  (sizeof(s_time_rows) / sizeof(s_time_rows[0]))
 
 /**
- * @brief The Time page: the zone, the hour and the minute, the day, the
+ * @brief The Time page: whether a time server sets the clock, the zone, and
+ *        while nothing else sets it the hour and the minute, the day, the
  *        month and the year, each changing where it stands.
  *
- * A tap, the top button or right is one more, left is one less
- * (gui_time_act()). The zone comes first because it decides what the other
- * five read, and it is all a board on Wi-Fi needs. The same page opens from
- * Settings and from the face's yellow pill.
+ * The switch is AO_Net's `time_auto`, in a build that has it. On, the time
+ * comes from the network and the rows that set it by hand are not shown, as
+ * on a phone: the network's next answer would undo them
+ * (kgui_clock_by_hand()). A tap, the top button or right is one more, left is
+ * one less (gui_time_act()). The zone comes before the five because it
+ * decides what they read. The same page opens from Settings and from the
+ * face's yellow pill.
  *
  * @param me The AO.
  */
 static void gui_time_fill(Gui * const me)
 {
-    struct tm t;
-    char      line[GUI_TIME_VALUE_MAX];
+    bool const auto_row = (kode_config_find(GUI_TIME_AUTO_KEY) != NULL);
 
     gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Time", "");
     me->time_shown = gui_time_minute(me);
-    gui_time_now(me, &t);
+    if ( auto_row )
+    {
+        const char *how = "By hand";
+
+        if ( me->time_auto )
+        {
+            how = "From the network";
+        }
+        gui_screen_row(me, (uint16_t)GUI_TAG_TIME_AUTO, "Set automatically", how,
+                       me->time_auto, true, &kui_glyph_wifi_30);
+    }
     gui_screen_row(me, (uint16_t)GUI_TAG_TIME_ZONE, "Time zone",
                    kgui_clock_zone_label(me->zone), false, false, &kui_glyph_clock_30);
-    for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
+    if ( kgui_clock_by_hand(auto_row, me->time_auto) )
     {
-        gui_time_words(&t, s_time_rows[i].field, line, sizeof(line));
-        gui_screen_row(me, s_time_rows[i].tag, s_time_rows[i].name, line, false, false,
-                       &kui_glyph_clock_30);
+        struct tm t;
+        char      line[GUI_TIME_VALUE_MAX];
+
+        gui_time_now(me, &t);
+        for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
+        {
+            gui_time_words(&t, s_time_rows[i].field, line, sizeof(line));
+            gui_screen_row(me, s_time_rows[i].tag, s_time_rows[i].name, line, false, false,
+                           &kui_glyph_clock_30);
+        }
     }
 }
 
@@ -28098,9 +28117,9 @@ static uint32_t gui_time_minute(Gui const * const me)
  * (gui_face_time_paint()), and it does nothing until the minute the rows
  * read differs from the clock's: the minute rolling over, a `time set`, a
  * time server's answer, a new zone or the clock becoming unknown. Under the
- * Time page the five values are rewritten in place; under the rail the Time
- * row's value is. Never rebuilt, so a finger on a row and the ring stay
- * where they are.
+ * Time page the five values are rewritten in place, those it shows; under the
+ * rail the Time row's value is. Never rebuilt, so a finger on a row and the
+ * ring stay where they are.
  *
  * @param me The AO.
  */
@@ -28134,11 +28153,13 @@ static void gui_time_follow(Gui * const me)
 /**
  * @brief Step one row of the Time page and set the clock with it.
  *
- * The zone is AO_Boot's to change (gui_time_zone_step()); every other row
- * steps its part of the local time where it stands (kgui_clock_step_to())
- * and sets the clock to it. Like the Screen rows, a press clicks after the
- * change, and one that changes nothing - a year at either end, a time the
- * clock would not count as known, a zone AO_Boot is not asked for - thuds.
+ * The switch is AO_Net's to change, and the page fills again on its answer
+ * (gui_time_auto_answer()); the zone is AO_Boot's (gui_time_zone_step());
+ * every other row steps its part of the local time where it stands
+ * (kgui_clock_step_to()) and sets the clock to it. Like the Screen rows, a
+ * press clicks after the change, and one that changes nothing - a year at
+ * either end, a time the clock would not count as known, a setting its owner
+ * is not asked for - thuds.
  *
  * @param me   The AO.
  * @param tag  The row.
@@ -28150,6 +28171,19 @@ static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
     int64_t   when = 0;
     size_t    i    = 0U;
 
+    if ( (uint16_t)GUI_TAG_TIME_AUTO == tag )
+    {
+        if ( gui_time_auto_send(true, !me->time_auto) )
+        {
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        }
+        else
+        {
+            KLOG_W(TAG, "time: AO_Net is busy; time_auto is not asked");
+            (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        }
+        return;
+    }
     if ( (uint16_t)GUI_TAG_TIME_ZONE == tag )
     {
         if ( gui_time_zone_step(me, step) )
@@ -28188,7 +28222,7 @@ static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
  *
  * The clock is told a person set it (kdrv_clocks_wall_note_set()). A board
  * with no zone chosen stores the one the page shows: whoever sets the time
- * by hand sets it in that zone, which is the page's first row, so the face
+ * by hand sets it in that zone, which is the row above the five, so the face
  * asks nothing more.
  *
  * @param me   The AO.
@@ -28198,7 +28232,6 @@ static void gui_time_set(Gui * const me, int64_t when)
 {
     khal_time_wall_set((uint64_t)when * GUI_US_PER_S);
     kdrv_clocks_wall_note_set();
-    gui_time_hand_note(me, when);
     if ( me->zone_heard && (!me->zone_stored) )
     {
         KLOG_N(TAG, "time: set by hand in %s, which is now chosen",
@@ -28210,59 +28243,11 @@ static void gui_time_set(Gui * const me, int64_t when)
 }
 
 /**
- * @brief Note the second the Time page set the clock to, and when.
- *
- * @param me   The AO.
- * @param when The UTC second set.
- */
-static void gui_time_hand_note(Gui * const me, int64_t when)
-{
-    me->time_by_hand = true;
-    me->hand_s       = when;
-    me->hand_ms      = khal_time_ms();
-}
-
-/**
- * @brief Whether the clock is still the one the Time page set this boot.
- *
- * It is while it has run on from the second the page set, give or take a
- * second (kgui_clock_hand_holds()), and the clock's own note still says a
- * person set it. A `time set` from the console or the Kode channel, or a time
- * server, that wrote it since makes it theirs: the page forgets it set it,
- * and a change of zone moves the hour the clock reads instead of keeping it.
- *
- * @param me The AO.
- * @return true while the clock is the page's.
- */
-static bool gui_time_hand_holds(Gui * const me)
-{
-    bool holds = false;
-
-    if ( me->time_by_hand && (KDRV_CLOCKS_WALL_SET == kdrv_clocks_wall_source()) )
-    {
-        uint32_t const since_ms = khal_time_ms() - me->hand_ms;
-
-        holds = kgui_clock_hand_holds(me->hand_s, since_ms, khal_time_wall_us());
-    }
-    if ( me->time_by_hand && (!holds) )
-    {
-        KLOG_D(TAG, "time: written elsewhere since the Time page set it");
-    }
-    me->time_by_hand = holds;
-    return holds;
-}
-
-/**
  * @brief Step the Time zone row: ask AO_Boot for the next zone of the table.
  *
- * The answer repaints the row (gui_zone_take()). A clock this page set by
- * hand, that nobody wrote since (gui_time_hand_holds()), keeps the local
- * time it reads across the change: the reading is taken now and put back
- * once the new zone is in force (gui_time_keep_local()). Every step of zone
- * is then a set of the clock, as the hour's own row is: AO_Scheduler hears
- * it, and a step west of an hour or more makes it forget the minutes it ran
- * (`the clock was set back N minutes`). A clock a time server, the console or
- * an earlier boot set keeps its UTC, and the new zone moves the hour it reads.
+ * The answer repaints the row (gui_zone_take()). What the clock reads across
+ * the change is AO_Boot's: a time a person set keeps its hour, a time
+ * server's keeps its second and the hour moves.
  *
  * @param me   The AO.
  * @param step Left is to the west; a tap and right are to the east.
@@ -28270,53 +28255,65 @@ static bool gui_time_hand_holds(Gui * const me)
  */
 static bool gui_time_zone_step(Gui * const me, int8_t step)
 {
-    uint8_t const at = kgui_clock_zone_step(me->zone, step);
-    bool          asked;
-
-    me->zone_keep = false;
-    if ( gui_time_hand_holds(me) )
-    {
-        me->zone_keep    = gui_local_tm(me, &me->zone_keep_tm);
-        me->zone_keep_ms = khal_time_ms();
-    }
-    asked = gui_zone_ask(me, kgui_clock_zone_tz(at));
-    if ( !asked )
-    {
-        /* No answer comes: nothing is kept across a zone that never changes,
-         * nor across the next answer, which may be anybody's. */
-        me->zone_keep = false;
-    }
-    return asked;
+    return gui_zone_ask(me, kgui_clock_zone_tz(kgui_clock_zone_step(me->zone, step)));
 }
 
 /**
- * @brief Put back the local time the Time page read before its zone changed.
+ * @brief Ask AO_Net for `time_auto`: read it, or switch and keep it.
  *
- * Called with the new zone in force (AO_Boot applies it before it answers):
- * the same local reading, later by however long the answer took, becomes the
- * clock's UTC.
+ * The volume's door (gui_vol_send()): the owner applies and stores a set,
+ * and either way answers with the value in force (gui_time_auto_answer()).
+ *
+ * @param set true to set @p on; false to only read.
+ * @param on  The value to set.
+ * @return true when the request is posted.
+ */
+static bool gui_time_auto_send(bool set, bool on)
+{
+    KodeConfigReqEvt * const e = Q_NEW_X(KodeConfigReqEvt, 1U, CONFIG_REQ_SIG);
+
+    if ( NULL == e )
+    {
+        return false;
+    }
+    e->seq = GUI_TIME_AUTO_SEQ_READ;
+    if ( set )
+    {
+        e->seq = GUI_TIME_AUTO_SEQ_SET;
+    }
+    e->set = set;
+    (void)snprintf(e->key, sizeof(e->key), "%s", GUI_TIME_AUTO_KEY);
+    e->i    = 0;
+    e->b    = on;
+    e->e    = 0U;
+    e->s[0] = '\0';
+    return kode_config_post(e, &l_gui.super);
+}
+
+/**
+ * @brief Take `time_auto` from an answer on the bus, whoever asked: this AO,
+ *        or the console's `config key="time_auto"`.
+ *
+ * A value that changed fills the Time page again, when it is open: the rows
+ * that set the clock by hand come or go with it.
  *
  * @param me The AO.
+ * @param a  The answer.
  */
-static void gui_time_keep_local(Gui * const me)
+static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const a)
 {
-    uint32_t const later_s = (khal_time_ms() - me->zone_keep_ms) / GUI_MS_PER_S;
-    int64_t        when    = 0;
+    if ( (strcmp(a->key, GUI_TIME_AUTO_KEY) == 0) && ((uint8_t)KODE_OK == a->status) )
+    {
+        bool const on = (strcmp(a->value, "on") == 0);
 
-    me->zone_keep = false;
-    if ( !gui_time_hand_holds(me) )
-    {
-        /* Written elsewhere while AO_Boot answered: that time stands. */
-        return;
-    }
-    if ( kgui_clock_utc_of(&me->zone_keep_tm, later_s, &when) )
-    {
-        KLOG_N(TAG, "time: %02d:%02d set by hand, kept in %s",
-               me->zone_keep_tm.tm_hour, me->zone_keep_tm.tm_min,
-               kgui_clock_zone_label(me->zone));
-        khal_time_wall_set((uint64_t)when * GUI_US_PER_S);
-        kdrv_clocks_wall_note_set();
-        gui_time_hand_note(me, when);
+        if ( on != me->time_auto )
+        {
+            me->time_auto = on;
+            if ( GUI_SHEET_TIME == me->sheet )
+            {
+                gui_sheet_refill(me);
+            }
+        }
     }
 }
 
@@ -33898,8 +33895,6 @@ static void gui_zone_answer(Gui * const me, KodeConfigAnsEvt const * const a)
  * is the hour Kody's scene is picked by (the face's tick wakes him in the new
  * hour's scene, gui_face_kody_tick()); the Time page's zone row in place,
  * whose other rows follow the clock on the page's tick (gui_time_follow()).
- * A zone the Time page asked for over a clock it set by hand first puts that
- * local time back (gui_time_keep_local()).
  *
  * @param me The AO.
  * @param a  The answer to a `zone` request.
@@ -33921,14 +33916,6 @@ static void gui_zone_take(Gui * const me, KodeConfigAnsEvt const * const a)
     if ( me->zone_migrate )
     {
         gui_zone_migrate(me, a->stored);
-    }
-    if ( me->zone_keep )
-    {
-        if ( moved && ((uint8_t)KODE_OK == a->status) )
-        {
-            gui_time_keep_local(me);
-        }
-        me->zone_keep = false;
     }
     if ( moved )
     {
@@ -36903,6 +36890,14 @@ static QState Gui_initial(Gui * const me, void const * const par)
                            || (khal_nvs_get_u8(GUI_NVS_NAMESPACE, "tzi", &tzi) == KODE_OK);
         (void)gui_zone_ask(me, NULL);
     }
+    /* Whether a time server sets the clock, AO_Net's, for the Time page's
+     * switch: on until it answers, as the setting is, and only asked in a
+     * build that has it. */
+    me->time_auto = true;
+    if ( kode_config_find(GUI_TIME_AUTO_KEY) != NULL )
+    {
+        (void)gui_time_auto_send(false, false);
+    }
     /* The scene chosen for the face, read beside it for the second of those
      * reasons: a scene the console sets while AO_Gui waits replaces it too. NVS
      * and nothing else. */
@@ -37118,9 +37113,11 @@ static QState Gui_waiting(Gui * const me, QEvt const * const e)
             break;
         }
         case CONFIG_ANS_SIG: {
-            /* The zone AO_Boot answers, taken before the panel as the
-             * requests are (gui_zone_answer()). */
+            /* The zone AO_Boot answers and AO_Net's `time_auto`, taken before
+             * the panel as the requests are (gui_zone_answer(),
+             * gui_time_auto_answer()). */
             gui_zone_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
+            gui_time_auto_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             status = Q_HANDLED();
             break;
         }
@@ -38866,11 +38863,13 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
         case CONFIG_ANS_SIG: {
             /* The speaker's level and the time asleep before OFF, asked on
              * every entry into the control centre (gui_vol_ask(),
-             * gui_off_after_ask()), and the zone AO_Boot answers
-             * (gui_zone_answer()). Every other answer is let go. */
+             * gui_off_after_ask()), the zone AO_Boot answers
+             * (gui_zone_answer()) and AO_Net's `time_auto`
+             * (gui_time_auto_answer()). Every other answer is let go. */
             gui_vol_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             gui_off_after_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             gui_zone_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
+            gui_time_auto_answer(me, Q_EVT_CAST(KodeConfigAnsEvt));
             status = Q_HANDLED();
             break;
         }

@@ -24,12 +24,8 @@
 #define TZ_TOKYO   "JST-9"
 /** The longest zone string the system keeps (KODE_CONFIG_VALUE_MAX). */
 #define ZONE_MAX   32U
-/** A minute, in seconds. */
-#define MINUTE_S   60
 /** An hour, in seconds. */
 #define HOUR_S     3600LL
-/** A second, in microseconds. */
-#define SECOND_US  1000000ULL
 /** 2026-11-16T14:00:00Z. */
 #define NOV16_14Z  1794837600LL
 /** 2026-03-29T00:30:00Z: 01:30 in Madrid, half an hour before summer time. */
@@ -211,34 +207,11 @@ void test_clock_utc_of_reads_in_the_zone_in_force(void)
     struct tm const t = local_of(2026, 10, 16, 14, 0);
     int64_t utc = 0;
 
-    TEST_ASSERT_TRUE(kgui_clock_utc_of(&t, 0U, &utc));
+    TEST_ASSERT_TRUE(kgui_clock_utc_of(&t, &utc));
     TEST_ASSERT_EQUAL_INT64(NOV16_14Z, utc);
     zone_in(TZ_MADRID);
-    TEST_ASSERT_TRUE(kgui_clock_utc_of(&t, 0U, &utc));
+    TEST_ASSERT_TRUE(kgui_clock_utc_of(&t, &utc));
     TEST_ASSERT_EQUAL_INT64(NOV16_14Z - HOUR_S, utc);
-    TEST_ASSERT_TRUE(kgui_clock_utc_of(&t, (uint32_t)MINUTE_S, &utc));
-    TEST_ASSERT_EQUAL_INT64(NOV16_14Z - HOUR_S + MINUTE_S, utc);
-}
-
-void test_clock_a_hand_set_hour_survives_a_change_of_zone(void)
-{
-    /* The rule for a time the Time page set: a change of zone keeps the
-     * reading and moves the clock's UTC. 14:05 set by hand in UTC; the zone
-     * becomes Madrid's 30 s later; the page still reads 14:05, now 13:05Z. */
-    struct tm const was = local_of(2026, 10, 16, 14, 5);
-    int64_t         utc = 0;
-    struct tm       now;
-    time_t          at;
-
-    zone_in(TZ_MADRID);
-    TEST_ASSERT_TRUE(kgui_clock_utc_of(&was, 30U, &utc));
-    at = (time_t)utc;
-    (void)localtime_r(&at, &now);
-    TEST_ASSERT_EQUAL_INT(14, now.tm_hour);
-    TEST_ASSERT_EQUAL_INT(5, now.tm_min);
-    TEST_ASSERT_EQUAL_INT(30, now.tm_sec);
-    TEST_ASSERT_EQUAL_INT(16, now.tm_mday);
-    TEST_ASSERT_EQUAL_INT64(NOV16_14Z + (5 * MINUTE_S) + 30 - HOUR_S, utc);
 }
 
 void test_clock_an_hour_step_crosses_the_spring_gap_both_ways(void)
@@ -277,21 +250,14 @@ void test_clock_step_to_refuses_a_step_that_does_nothing(void)
 
 /* ---- Whose time the clock is ---- */
 
-void test_clock_hand_holds_while_nobody_else_wrote(void)
+void test_clock_by_hand_rows_only_when_nothing_sets_it(void)
 {
-    uint64_t const at30 = ((uint64_t)NOV16_14Z + 30ULL) * SECOND_US;
-
-    /* Set at 14:00:00Z, read 30 s later. */
-    TEST_ASSERT_TRUE(kgui_clock_hand_holds(NOV16_14Z, 30000U, at30));
-    TEST_ASSERT_TRUE(kgui_clock_hand_holds(NOV16_14Z, 30000U, at30 + (SECOND_US / 2ULL)));
-    TEST_ASSERT_TRUE(kgui_clock_hand_holds(NOV16_14Z, 30000U, at30 - (SECOND_US / 2ULL)));
-    TEST_ASSERT_TRUE(kgui_clock_hand_holds(NOV16_14Z, 30000U, at30 + SECOND_US));
-    /* A `time set`, the Kode channel or a time server wrote it since. */
-    TEST_ASSERT_FALSE(kgui_clock_hand_holds(NOV16_14Z, 30000U, at30 + (2ULL * SECOND_US)));
-    TEST_ASSERT_FALSE(kgui_clock_hand_holds(NOV16_14Z, 30000U, at30 - (2ULL * SECOND_US)));
-    TEST_ASSERT_FALSE(kgui_clock_hand_holds(NOV16_14Z, 30000U,
-                                            at30 - ((uint64_t)HOUR_S * SECOND_US)));
-    TEST_ASSERT_FALSE(kgui_clock_hand_holds(-1LL, 0U, 0ULL));
+    /* A build with `time_auto`: the rows that set the clock by hand show
+     * while it is off. A build with no time client: always. */
+    TEST_ASSERT_FALSE(kgui_clock_by_hand(true, true));
+    TEST_ASSERT_TRUE(kgui_clock_by_hand(true, false));
+    TEST_ASSERT_TRUE(kgui_clock_by_hand(false, true));
+    TEST_ASSERT_TRUE(kgui_clock_by_hand(false, false));
 }
 
 void test_clock_utc_of_refuses_what_reads_as_never_set(void)
@@ -302,11 +268,11 @@ void test_clock_utc_of_refuses_what_reads_as_never_set(void)
     int64_t utc = 0;
 
     zone_in(TZ_TOKYO);
-    TEST_ASSERT_FALSE(kgui_clock_utc_of(&early, 0U, &utc));
-    TEST_ASSERT_TRUE(kgui_clock_utc_of(&later, 0U, &utc));
+    TEST_ASSERT_FALSE(kgui_clock_utc_of(&early, &utc));
+    TEST_ASSERT_TRUE(kgui_clock_utc_of(&later, &utc));
     TEST_ASSERT_TRUE((int64_t)KODE_CLOCK_KNOWN_AFTER_S < utc);
-    TEST_ASSERT_FALSE(kgui_clock_utc_of(NULL, 0U, &utc));
-    TEST_ASSERT_FALSE(kgui_clock_utc_of(&later, 0U, NULL));
+    TEST_ASSERT_FALSE(kgui_clock_utc_of(NULL, &utc));
+    TEST_ASSERT_FALSE(kgui_clock_utc_of(&later, NULL));
 }
 
 void test_clock_utc_of_holds_the_clock_s_own_ends(void)
@@ -318,12 +284,12 @@ void test_clock_utc_of_holds_the_clock_s_own_ends(void)
     int64_t utc = 0;
 
     /* After KODE_CLOCK_KNOWN_AFTER_S, never on it: khal_time_wall_known()'s. */
-    TEST_ASSERT_FALSE(kgui_clock_utc_of(&first, 0U, &utc));
-    TEST_ASSERT_TRUE(kgui_clock_utc_of(&next, 0U, &utc));
-    TEST_ASSERT_TRUE(kgui_clock_utc_of(&last, 0U, &utc));
+    TEST_ASSERT_FALSE(kgui_clock_utc_of(&first, &utc));
+    TEST_ASSERT_TRUE(kgui_clock_utc_of(&next, &utc));
+    TEST_ASSERT_TRUE(kgui_clock_utc_of(&last, &utc));
     /* 20:00 on the last night of 2105 in Honolulu is 2106 in UTC. */
     zone_in("HST10");
-    TEST_ASSERT_FALSE(kgui_clock_utc_of(&last_west, 0U, &utc));
+    TEST_ASSERT_FALSE(kgui_clock_utc_of(&last_west, &utc));
 }
 
 /* ---- The zones ---- */
@@ -409,10 +375,9 @@ int main(void)
     RUN_TEST(test_clock_year_stops_at_both_ends_and_trims_the_29th);
     RUN_TEST(test_clock_step_refuses_what_is_no_row);
     RUN_TEST(test_clock_utc_of_reads_in_the_zone_in_force);
-    RUN_TEST(test_clock_a_hand_set_hour_survives_a_change_of_zone);
     RUN_TEST(test_clock_an_hour_step_crosses_the_spring_gap_both_ways);
     RUN_TEST(test_clock_step_to_refuses_a_step_that_does_nothing);
-    RUN_TEST(test_clock_hand_holds_while_nobody_else_wrote);
+    RUN_TEST(test_clock_by_hand_rows_only_when_nothing_sets_it);
     RUN_TEST(test_clock_utc_of_holds_the_clock_s_own_ends);
     RUN_TEST(test_clock_utc_of_refuses_what_reads_as_never_set);
     RUN_TEST(test_clock_zone_find_and_label);
