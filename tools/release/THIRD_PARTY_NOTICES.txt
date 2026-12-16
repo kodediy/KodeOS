@@ -47,6 +47,15 @@ CONTENTS
 19. Outfit - OFL-1.1
 20. DM Sans - OFL-1.1
 21. Fluent Emoji - MIT
+22. ThorVG - MIT
+23. RapidJSON - MIT
+24. QR Code generator library - MIT
+25. cJSON - MIT
+26. TinyUSB - MIT
+27. esp_tinyusb - Apache-2.0
+28. esp_cam_sensor and esp_sccb_intf - Apache-2.0
+29. HTTP Parser - MIT
+30. TLSF - BSD-3-Clause
     Components confirmed NOT compiled into this image
     Licence texts (reproduced once per distinct text)
 
@@ -409,6 +418,127 @@ text as FreeRTOS-Kernel's).
 
 
 ================================================================================
+22. ThorVG (bundled inside LVGL)
+================================================================================
+Version:   0.15.3, as bundled in LVGL 9.6.0 (src/libs/thorvg): the Lottie
+           loader and the software rasteriser
+Upstream:  https://github.com/thorvg/thorvg
+SPDX:      MIT
+
+Copyright (c) 2020 - 2025 notice for the ThorVG Project (see CONTRIBUTORS)
+
+Licence text: see "MIT License" in the licence-text section below (same
+text as FreeRTOS-Kernel's).
+
+
+================================================================================
+23. RapidJSON (bundled inside ThorVG)
+================================================================================
+Version:   as bundled in LVGL 9.6.0 (src/libs/thorvg/rapidjson); the copy
+           states no release
+Upstream:  https://github.com/Tencent/rapidjson
+SPDX:      MIT
+
+Copyright (C) 2015 THL A29 Limited, a Tencent company, and Milo Yip.
+
+Licence text: see "MIT License" in the licence-text section below (same
+text as FreeRTOS-Kernel's).
+
+
+================================================================================
+24. QR Code generator library (bundled inside LVGL)
+================================================================================
+Version:   as bundled in LVGL 9.6.0 (src/libs/qrcode); the copy states no
+           release
+Upstream:  https://www.nayuki.io/page/qr-code-generator-library
+SPDX:      MIT
+
+Copyright (c) Project Nayuki. (MIT License)
+
+Licence text: see "MIT License" in the licence-text section below (same
+text as FreeRTOS-Kernel's).
+
+
+================================================================================
+25. cJSON
+================================================================================
+Version:   1.7.19 (component espressif/cjson 1.7.19~2)
+Upstream:  https://github.com/DaveGamble/cJSON
+SPDX:      MIT
+
+Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
+
+Licence text: see "MIT License" in the licence-text section below (same
+text as FreeRTOS-Kernel's).
+
+
+================================================================================
+26. TinyUSB
+================================================================================
+Version:   0.21.0 (component espressif/tinyusb 0.21.0~6)
+Upstream:  https://github.com/hathach/tinyusb
+SPDX:      MIT
+
+Copyright (c) 2012-2026, hathach (tinyusb.org)
+
+Licence text: see "MIT License" in the licence-text section below (same
+text as FreeRTOS-Kernel's).
+
+
+================================================================================
+27. esp_tinyusb
+================================================================================
+Version:   2.2.0
+Upstream:  https://components.espressif.com/components/espressif/esp_tinyusb
+SPDX:      Apache-2.0
+
+Copyright: Espressif Systems (Shanghai) CO LTD
+
+Licence text: see "Apache License 2.0" in the licence-text section below.
+
+
+================================================================================
+28. esp_cam_sensor and esp_sccb_intf
+================================================================================
+Version:   esp_cam_sensor 2.6.0, esp_sccb_intf 0.0.9
+Upstream:  https://components.espressif.com/components/espressif/esp_cam_sensor
+           https://components.espressif.com/components/espressif/esp_sccb_intf
+SPDX:      Apache-2.0
+
+Copyright: Espressif Systems (Shanghai) CO LTD
+
+Licence text: see "Apache License 2.0" in the licence-text section below.
+
+
+================================================================================
+29. HTTP Parser (vendored inside ESP-IDF's http_parser component)
+================================================================================
+Version:   2.7.0
+Upstream:  https://github.com/nodejs/http-parser
+SPDX:      MIT
+
+Based on src/http/ngx_http_parse.c from NGINX copyright Igor Sysoev
+
+Additional changes are licensed under the same terms as NGINX and
+copyright Joyent, Inc. and other Node contributors. All rights reserved.
+
+Licence text: see "MIT License" in the licence-text section below (same
+text as FreeRTOS-Kernel's).
+
+
+================================================================================
+30. TLSF (vendored inside ESP-IDF's heap component)
+================================================================================
+Version:   as vendored in ESP-IDF v6.1.0's heap component
+Upstream:  https://github.com/mattconte/tlsf
+SPDX:      BSD-3-Clause
+
+Copyright: SPDX-FileCopyrightText: 2006-2016 Matthew Conte
+
+Licence text: see "TLSF licence" in the licence-text section below.
+
+
+================================================================================
 COMPONENTS CONFIRMED NOT COMPILED INTO THIS IMAGE
 ================================================================================
 The following are present in the source tree, in dependencies.lock,
@@ -459,7 +589,8 @@ Apache License 2.0
 --------------------------------------------------------------------------
 Covers: ESP-IDF (#1), NimBLE (#3), Mbed TLS (#4), esp_hosted (#11),
 esp_wifi_remote (#12), esp_lcd_co5300 (#13), esp_codec_dev (#14),
-espressif/mqtt (#15).
+espressif/mqtt (#15), esp_tinyusb (#27), esp_cam_sensor and esp_sccb_intf
+(#28).
 
                                  Apache License
                            Version 2.0, January 2004
@@ -642,7 +773,9 @@ espressif/mqtt (#15).
 --------------------------------------------------------------------------
 MIT License
 --------------------------------------------------------------------------
-Covers: FreeRTOS-Kernel (#2), LVGL (#10).
+Covers: FreeRTOS-Kernel (#2), LVGL (#10), Fluent Emoji (#21), ThorVG (#22),
+RapidJSON (#23), QR Code generator library (#24), cJSON (#25), TinyUSB (#26),
+HTTP Parser (#29).
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the
@@ -906,6 +1039,42 @@ met:
  *  Redistributions in binary form must reproduce the above copyright
     notice, this list of conditions and the following disclaimer in the
     documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+--------------------------------------------------------------------------
+TLSF licence
+--------------------------------------------------------------------------
+Covers: TLSF (#30).
+
+Copyright (c) 2006-2016, Matthew Conte
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+ *  Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+ *  Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+ *  Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
 "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
