@@ -481,6 +481,25 @@ void kgui_ring_show(kgui_ring_t *r, bool show)
     }
 }
 
+bool kgui_ring_on_glass(const kgui_ring_t *r)
+{
+    bool seen = false;
+
+    if ( NULL != r->arc )
+    {
+        seen = lv_obj_is_visible(r->arc);
+    }
+    else if ( NULL != r->glass )
+    {
+        seen = lv_obj_is_visible(r->glass->root);
+    }
+    else
+    {
+        /* Not made. */
+    }
+    return seen;
+}
+
 void kgui_ring_cancel(kgui_ring_t *r)
 {
     if ( NULL != r )
