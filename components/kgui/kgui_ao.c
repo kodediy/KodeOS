@@ -31298,6 +31298,20 @@ static void gui_sheet_open_kind(Gui * const me, GuiSheet kind)
 }
 
 /**
+ * @brief Whether something is on its way that a write's card is the face of.
+ *
+ * @param me The AO.
+ * @return true while a request is held or out, an install is being decided,
+ *         a write runs, or an app is about to open.
+ */
+static bool gui_opening_owed(Gui const * const me)
+{
+    return (GUI_ASK_NONE != me->ask) || (GUI_INST_NONE != me->inst_stage)
+           || me->run_after || me->open_hold || me->writing || me->closing
+           || (0U != me->wr.leave_ms) || kgui_launch_active();
+}
+
+/**
  * @brief The half of a GUI_SHEET_OPEN_SIG that reads the same over every
  *        screen: is there a sheet to open, which one, and may it rise here.
  *
@@ -31330,6 +31344,9 @@ static void gui_sheet_open_kind(Gui * const me, GuiSheet kind)
  * gui_fault_glass_free()), before the face's pill is read, and they never
  * take the pill's ask: refused, the offer and the notice stay due for a
  * later tick.
+ * A write's card over its own failure is refused too when nothing is being
+ * opened (gui_opening_owed()): the failure came between the request and this
+ * event, and the card would wait, locked, for a write that is over.
  * A refusal changes nothing and says so at debug level.
  *
  * @param me        The AO.
@@ -31360,6 +31377,12 @@ static bool gui_sheet_open_taken(Gui * const me, QEvt const * const e,
     if ( GUI_SHEET_NONE == kind )
     {
         /* Nothing was asked for. */
+    }
+    else if ( (GUI_SHEET_OPENING == kind) && (GUI_SHEET_FAILURE == me->sheet)
+              && (!gui_opening_owed(me)) )
+    {
+        KLOG_D(TAG, "sheet refused: %s, what it was for has failed",
+               gui_sheet_kind_name(kind));
     }
     else if ( (GUI_SHEET_UPDATE == kind) && (!me->upd_user) && (!gui_update_may_rise(me)) )
     {
