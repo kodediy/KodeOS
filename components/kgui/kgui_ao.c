@@ -31478,6 +31478,15 @@ static void gui_sheet_kind_take(Gui * const me, GuiSheet kind)
         me->net_left = false;
     }
 #endif
+    if ( (GUI_SHEET_EVICT == me->sheet) && (GUI_SHEET_EVICT != kind)
+         && (GUI_INST_CHOOSING == me->inst_stage) )
+    {
+        /* The question leaves the glass unanswered: nothing is installed, and
+         * the next launch is not refused for it. */
+        KLOG_N(TAG, "install: %s stays out; %s took the question's place",
+               me->inst_file, gui_sheet_kind_name(kind));
+        gui_install_clear(me);
+    }
     if ( (GUI_SHEET_OPENING == kind) || (GUI_SHEET_FAILURE == kind) )
     {
         /* A write's card closes onto the screen, as it always has. */
