@@ -56,7 +56,7 @@ done
 run_suite kgui_titles -Ifont_shim -I"$sdk/kbsp/board/include" \
     -I"$sdk/kdrv/display/include" -I"$sdk/kui/drag/include" test_kgui_titles.c kgui_text_px.c \
     $fonts ../kgui_group.c kgui_group_stubs.c "$out/kapp_cat.o" ../kgui_motion.c \
-    ../kgui_dtext.c ../kgui_osrel.c -lm
+    ../kgui_dtext.c ../kgui_osrel.c ../kgui_selftest.c -lm
 # The system cards' buttons: the letter a pair shares, measured in the fonts.
 run_suite kgui_card -Ifont_shim test_kgui_card.c ../kgui_card.c kgui_text_px.c $fonts
 # The scenes' English words are a table: no stubs.
@@ -128,9 +128,13 @@ run_suite kgui_clock -Ifont_shim -I"$sdk/kdrv/clocks/include" test_kgui_clock.c 
     kgui_text_px.c $fonts
 # The spaces a typed name loses at both ends.
 run_suite kgui_trim test_kgui_trim.c ../kgui_trim.c
-# What the Self-test page says about a run: counts in, words out.
+# What About says of the card and of the name.
 run_suite kgui_about test_kgui_about.c ../kgui_about.c
+# What the Self-test page says about a run: its rows in, checks and words out.
 run_suite kgui_selftest test_kgui_selftest.c ../kgui_selftest.c
+# The cards of its steps, measured in the fonts.
+run_suite kgui_testcard -Ifont_shim test_kgui_testcard.c ../kgui_testcard.c ../kgui_card.c \
+    kgui_text_px.c $fonts
 # Kody's line drawing at Rest is pure too.
 run_suite kgui_rest test_kgui_rest.c ../kgui_rest.c
 # What the motor does for the volume's stop and the Vibration row, and the

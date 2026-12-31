@@ -84,6 +84,8 @@
 #include "kgui_wifi.h"     /* the radios' rows' words, and why a join failed */
 #include "kgui_trim.h"     /* a name without the spaces at its ends */
 #include "kgui_selftest.h" /* what the Self-test page says about the last run */
+#include "kgui_testcard.h" /* ...the cards of its steps                         */
+#include "kgui_testview.h" /* ...and the glass while it runs                    */
 #include "kgui_syscard.h"  /* the words of the system cards, the ones they share among them, and their decisions */
 #include "kgui_sysscreen.h" /* the frame of a system screen: protagonist, figure, words, pill */
 #include "kgui_fault.h"    /* the fault notice: the record kept until a person answers */
@@ -296,6 +298,8 @@ typedef enum {
     GUI_SHEET_FORGET,     /* "Forget <network>?" and "Forget all devices?" */
     GUI_SHEET_TECH,       /* About's Technical page */
     GUI_SHEET_NAME,       /* the board's name, whole */
+    GUI_SHEET_TEST_ASK,   /* the Self-test before its first run */
+    GUI_SHEET_CHECKS,     /* the Self-test's every check */
     GUI_SHEET_FAULT       /* "kodeOS restarted": the fault notice */
 } GuiSheet;
 
@@ -316,7 +320,8 @@ static const char *gui_sheet_kind_name(GuiSheet kind)
         "none", "wifi", "ble", "screen", "bat", "about", "more", "time",
         "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
         "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
-        "reset", "resetting", "update", "forget", "tech", "name", "fault"
+        "reset", "resetting", "update", "forget", "tech", "name",
+        "testask", "checks", "fault"
     };
     _Static_assert((sizeof(NAMES) / sizeof(NAMES[0])) == ((size_t)GUI_SHEET_FAULT + 1U),
                    "one name per GuiSheet, in the enum's order");
@@ -372,6 +377,7 @@ static const GuiSysCard *gui_syscard_of(GuiSheet kind)
         { GUI_SHEET_UPDATE,    true  },
         { GUI_SHEET_FORGET,    false },
         { GUI_SHEET_NAME,      false },
+        { GUI_SHEET_TEST_ASK,  false },
         { GUI_SHEET_FAULT,     true  },
     };
     const GuiSysCard *found = NULL;
@@ -433,6 +439,7 @@ static bool gui_sheet_is_page(GuiSheet kind)
         case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
         case GUI_SHEET_TEST:
+        case GUI_SHEET_CHECKS:
         case GUI_SHEET_TECH:
         case GUI_SHEET_KODY: {
             page = true;
@@ -1518,6 +1525,8 @@ typedef enum {
 #define GUI_TAG_WIFI_SCAN    200U   /* +i into scan_ssid[]                  */
 #define GUI_TAG_LOCK         400U   /* +i into s_locks[]                    */
 #define GUI_TAG_TEST_START   500U   /* Self-test: run it                    */
+#define GUI_TAG_TEST_LIST    501U   /* Self-test: every check               */
+#define GUI_TAG_TEST_READ    502U   /* Self-test: a row that is only read   */
 #define GUI_TAG_TEST_ROW     600U   /* +AUTOTEST_ID_*: run that row again   */
 #define GUI_TAG_CHOICE      1000U   /* +the item a row of the page of choices shows */
 #define GUI_CHOICE_VALUE_MAX  48U   /* the words under a row of the page of choices */
@@ -1527,7 +1536,7 @@ _Static_assert((KGUI_CHOICE_ROW_PX == KGUI_PAGE_RAIL_ROW_H)
                && (KGUI_CHOICE_TOP_PX == (KGUI_PAGE_BODY_Y + KGUI_PAGE_RAIL_END_PAD)),
                "a choice stands where a settings row does");
 
-_Static_assert(KGUI_SELFTEST_ROW_MAX <= GUI_MORE_VALUE_MAX,
+_Static_assert(KGUI_SELFTEST_VERDICT_MAX <= GUI_MORE_VALUE_MAX,
                "a row of Settings holds all the self-test's can say");
 
 /**
@@ -1594,6 +1603,8 @@ static const GuiListPage s_list_pages[] = {
       "Settings" },
     { GUI_SHEET_TEST,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_TEST,
       "Settings" },
+    { GUI_SHEET_CHECKS,   GUI_SHEET_TEST,   (uint16_t)GUI_TAG_TEST_LIST,
+      "Self-test" },
     { GUI_SHEET_ABOUT,    GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_ABOUT,
       "Settings" },
     { GUI_SHEET_TECH,     GUI_SHEET_ABOUT,  (uint16_t)GUI_TAG_ABOUT_TECH,
@@ -2413,6 +2424,7 @@ typedef struct {
     uint8_t  test_rep_problems;     /**< Rows that failed or went unjudged. */
     uint32_t test_rep_when;         /**< UTC seconds of that run; 0: the
                                       *   clock was not set.                 */
+    bool     test_rep_known;        /**< AO_Autotest has answered about it. */
     uint8_t  test_rows;             /**< The run in flight: how many rows.  */
     uint8_t  test_pos;              /**< Its row in flight, from 1.          */
     uint8_t  test_id;               /**< That row: AUTOTEST_ID_*.            */
@@ -2420,6 +2432,18 @@ typedef struct {
     bool     test_hands;            /**< It is past the hold: the rows that
                                       *   are answered on the pad.           */
     bool     test_stopping;         /**< A cancel was asked for.             */
+    bool     test_list;             /**< It was asked for from the page of
+                                      *   every check, and goes back to it.  */
+    uint8_t  test_at;               /**< The check in flight, from 1: two rows
+                                      *   can be one (kgui_selftest.h).      */
+    uint8_t  test_slip;             /**< The step of a guided row whose last
+                                      *   answer was a slip; 0: none.        */
+    uint8_t  test_ask;              /**< GuiTestAsk: what the card's buttons
+                                      *   answer.                            */
+    uint8_t  test_face;             /**< GuiTestFace: what the glass shows.  */
+    kgui_testcard_t test_card;      /**< ...and its words.                   */
+    int16_t  test_tx;               /**< The circle to touch, across.        */
+    int16_t  test_ty;               /**< ...and down.                        */
     QStateHandler test_back;        /**< The screen state a guided test took
                                       *   the glass from, and gives it back to
                                       *   (gui_test_take(), gui_test_home()). */
@@ -3392,7 +3416,12 @@ static void gui_test_act(Gui * const me, uint16_t tag);
 static void gui_test_say(const char *line);
 static void gui_test_take(Gui * const me);
 static QStateHandler gui_test_home(Gui * const me);
-static void gui_test_say_row(Gui const * const me);
+static void gui_test_show(Gui * const me);
+static uint8_t gui_test_checks(Gui const * const me, kgui_selftest_check_t *out);
+static void gui_checks_fill(Gui * const me);
+static void gui_test_ask_fill(Gui * const me);
+static lv_obj_t *gui_page_row_tap(Gui * const me, uint16_t tag, const char *name,
+                                  const char *value, const void *glyph);
 
 static bool ui_build(Gui * const me);
 static void repaint_list(Gui * const me);
@@ -9380,7 +9409,8 @@ static bool gui_gesture_on_value_row(Gui const * const me, int32_t x, int32_t y)
  * Read on the press edge, from the screen on the glass, the card over it and
  * the landing point. The zones are the doors:
  *
- * - a guided test or a locked card: blocked;
+ * - the self-test: nothing, it takes taps alone;
+ * - another guided test or a locked card: blocked;
  * - a curtain that settles: a catch, up or down, whichever way the curtain
  *   was going; one that follows a finger or waits in a hand, or that has
  *   landed and waits to be taken, takes no second press: blocked;
@@ -9415,7 +9445,12 @@ static GuiTouchZone gui_gesture_zone(Gui * const me, int32_t x, int32_t y)
                                     GUI_KIND_NONE, GUI_KIND_NONE,
                                     GUI_KIND_NONE };
 
-    if ( gui_in_guided_test() || me->sheet_locked )
+    if ( strcmp(s_gui_state, "selftest") == 0 )
+    {
+        /* The owner's run: its buttons and its arrow take taps, and no drag
+         * is born there. */
+    }
+    else if ( gui_in_guided_test() || me->sheet_locked )
     {
         zone.blocked = true;
     }
@@ -16314,6 +16349,7 @@ static bool gui_test_sheet_given_back(GuiSheet kind)
         case GUI_SHEET_WIFI:
         case GUI_SHEET_BLE:
         case GUI_SHEET_TEST:
+        case GUI_SHEET_CHECKS:
         case GUI_SHEET_TECH:
         case GUI_SHEET_KODY: {
             back = true;
@@ -20991,6 +21027,11 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
             gui_power_off();
             break;
         }
+        case GUI_SHEET_TEST_ASK: {
+            /* AO_Autotest's answer takes the glass, or says it is busy. */
+            gui_test_act(me, (uint16_t)GUI_TAG_TEST_START);
+            break;
+        }
         case GUI_SHEET_RESET: {
             /* The question's answer: the card turns into the wait. */
             gui_reset_go(me);
@@ -21149,6 +21190,7 @@ static void gui_page_title_show(Gui * const me)
         case GUI_SHEET_ABOUT: { title = "About";     break; }
         case GUI_SHEET_TECH:  { title = "Technical"; break; }
         case GUI_SHEET_TEST:  { title = "Self-test"; break; }
+        case GUI_SHEET_CHECKS: { title = "All checks"; break; }
         case GUI_SHEET_CHOICE: { title = gui_choice_title(me); break; }
         default:              { break; }
     }
@@ -22974,8 +23016,8 @@ static void gui_lines_join(char *out, size_t size, const char *l1, const char *l
  * @param kind Which sheet.
  * @return true for a write, its failure, an app that stopped, a critical
  *         battery, a pairing, "Turn off?", the factory reset's two cards,
- *         a newer kodeOS, the question before forgetting, the board's name
- *         and kodeOS's own fault.
+ *         a newer kodeOS, the question before forgetting, the board's name,
+ *         the Self-test before its first run and kodeOS's own fault.
  */
 static bool gui_sheet_framed(GuiSheet kind)
 {
@@ -22984,7 +23026,8 @@ static bool gui_sheet_framed(GuiSheet kind)
            || (GUI_SHEET_PAIRING == kind) || (GUI_SHEET_POWEROFF == kind)
            || (GUI_SHEET_RESET == kind) || (GUI_SHEET_RESETTING == kind)
            || (GUI_SHEET_UPDATE == kind) || (GUI_SHEET_FORGET == kind)
-           || (GUI_SHEET_NAME == kind) || (GUI_SHEET_FAULT == kind);
+           || (GUI_SHEET_NAME == kind) || (GUI_SHEET_TEST_ASK == kind)
+           || (GUI_SHEET_FAULT == kind);
 }
 
 /**
@@ -23485,6 +23528,14 @@ static void gui_sheet_fill(Gui * const me)
             gui_test_fill(me);
             break;
         }
+        case GUI_SHEET_CHECKS: {
+            gui_checks_fill(me);
+            break;
+        }
+        case GUI_SHEET_TEST_ASK: {
+            gui_test_ask_fill(me);
+            break;
+        }
         case GUI_SHEET_CHOICE: {
             gui_choice_fill(me);
             break;
@@ -23744,8 +23795,10 @@ static bool gui_sheet_row_acts(Gui const * const me, uint16_t tag)
                    || ((uint16_t)GUI_TAG_ABOUT_WIFI == tag);
             break;
         }
-        case GUI_SHEET_TEST: {
+        case GUI_SHEET_TEST:
+        case GUI_SHEET_CHECKS: {
             acts = ((uint16_t)GUI_TAG_TEST_START == tag)
+                   || ((uint16_t)GUI_TAG_TEST_LIST == tag)
                    || ((uint16_t)GUI_TAG_TEST_ROW <= tag);
             break;
         }
@@ -23865,9 +23918,9 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             }
             break;
         }
-        case GUI_SHEET_TEST: {
-            /* One row acts, the one that starts the run; the others are the
-             * last run's readings. */
+        case GUI_SHEET_TEST:
+        case GUI_SHEET_CHECKS: {
+            /* The run, the page of every check, and a check tried again. */
             if ( 0 == step )
             {
                 gui_test_act(me, tag);
@@ -28668,7 +28721,7 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
         case GUI_MORE_TEST: {
             kgui_selftest_tally_t const t = gui_test_tally(me);
 
-            kgui_selftest_row(&t, out, cap);
+            kgui_selftest_verdict(&t, out, cap);
             break;
         }
         default: {
@@ -29255,16 +29308,23 @@ static void gui_more_act(Gui * const me, uint16_t tag)
     {
         return;
     }
+    GuiSheet kind = KINDS[which];
+
     if ( (uint16_t)GUI_MORE_TEST == which )
     {
         /* The page is written from the report AO_Autotest keeps, so it is
-         * asked for as the card is: the answer repaints it. */
+         * asked for as the card is: the answer repaints it. Known to keep
+         * none, there is no page to show: the card offers the first run. */
         autotest_report_request(AUTOTEST_CLIENT_GUI);
+        if ( me->test_rep_known && (0U == me->test_rep_n) )
+        {
+            kind = GUI_SHEET_TEST_ASK;
+        }
     }
     /* Battery and the radios opened from here are Settings' list, and go back to it. */
     me->bat_from_cc     = false;
     me->radio_from_more = true;
-    gui_sheet_open_kind(me, KINDS[which]);
+    gui_sheet_open_kind(me, kind);
 }
 
 /**
@@ -29290,6 +29350,30 @@ static void gui_row_state(lv_obj_t const * const row, lv_color_t ground, lv_colo
 }
 
 /**
+ * @brief Add a row that reads as a reading and is pressed where it stands:
+ *        nothing at its right, and the words' whole width.
+ *
+ * @param me    The AO, its sheet a page.
+ * @param tag   What the row is about: gui_sheet_act() reads it back.
+ * @param name  The name.
+ * @param value The line under it.
+ * @param glyph What rides in the disc.
+ * @return The row, or NULL when the page is full.
+ */
+static lv_obj_t *gui_page_row_tap(Gui * const me, uint16_t tag, const char *name,
+                                  const char *value, const void *glyph)
+{
+    lv_obj_t * const row = gui_page_row(me, tag, name, value, glyph, KGUI_PAGEROW_READ, false);
+
+    if ( NULL != row )
+    {
+        me->sheet_reads &= ~((uint32_t)1U << (uint32_t)(me->sheet_n - 1U));
+        lv_obj_set_clickable(row, true);
+    }
+    return row;
+}
+
+/**
  * @brief About's Update row: whether there is a newer kodeOS, or what is
  *        missing to know it or to install it.
  *
@@ -29312,17 +29396,15 @@ static void gui_about_update_row(Gui * const me)
     {
         kind = KGUI_PAGEROW_OPEN;
     }
+    if ( kgui_osrel_row_asks(row) )
+    {
+        obj = gui_page_row_tap(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Update", words,
+                               &kui_glyph_more_40);
+    }
     else
     {
-        /* Nothing opens: nothing stands at its right. */
-    }
-    obj = gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Update", words, &kui_glyph_more_40,
-                       kind, false);
-    if ( (NULL != obj) && kgui_osrel_row_asks(row) )
-    {
-        /* It reads as an answer and it is pressed where it stands. */
-        me->sheet_reads &= ~((uint32_t)1U << (uint32_t)(me->sheet_n - 1U));
-        lv_obj_set_clickable(obj, true);
+        obj = gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Update", words, &kui_glyph_more_40,
+                           kind, false);
     }
     if ( kgui_osrel_row_installs(row) )
     {
@@ -38876,7 +38958,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
         case AUTOTEST_BEGIN_SIG: {
             /* The answer to the Self-test page's request, and only that:
              * the console's runs carry the console's name. A run that was
-             * taken takes the glass; one refused says why on the page. */
+             * taken takes the glass; one refused is said in a notice. */
             AutotestBeginEvt const * const b = Q_EVT_CAST(AutotestBeginEvt);
 
             status = Q_HANDLED();
@@ -38887,6 +38969,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                     me->test_rows     = b->rows;
                     me->test_pos      = 0U;
                     me->test_id       = AUTOTEST_ID_NONE;
+                    me->test_at       = 0U;
+                    me->test_slip     = 0U;
                     me->test_held     = false;
                     /* One row run again has no hold and nothing to stop
                      * early: BOT stays the row's own, from the start. */
@@ -38898,20 +38982,12 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 else if ( AUTOTEST_BUSY == b->status )
                 {
                     KLOG_W(TAG, "self-test: refused, another test is running");
-                    if ( GUI_SHEET_TEST == me->sheet )
-                    {
-                        gui_sheet_caption(me, "Another test is running");
-                    }
+                    kgui_hint_alert(KGUI_SELFTEST_BUSY);
                 }
                 else
                 {
-                    /* A kept report from another build can name a row this
-                     * one does not have. */
+                    /* Another build's row: the pages list none of those. */
                     KLOG_W(TAG, "self-test: refused, no such test in this build");
-                    if ( GUI_SHEET_TEST == me->sheet )
-                    {
-                        gui_sheet_caption(me, "This test is not in this version");
-                    }
                 }
             }
             break;
@@ -38956,7 +39032,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                     me->test_rep_fill     = 0U;
                     me->test_rep_problems = r->problems;
                     me->test_rep_when     = r->when;
-                    if ( GUI_SHEET_TEST == me->sheet )
+                    me->test_rep_known    = true;
+                    if ( (GUI_SHEET_TEST == me->sheet) || (GUI_SHEET_CHECKS == me->sheet) )
                     {
                         gui_sheet_fill_again(me);
                     }
@@ -42283,6 +42360,11 @@ static QState gui_sheet_body(Gui * const me, QEvt const * const e,
 static void gui_sheet_ask_first(Gui * const me)
 {
     me->sheet_ask = true;
+    if ( (GUI_SHEET_MORE == me->sheet) && !me->test_rep_known )
+    {
+        /* The Self-test row says how the last run went: the answer writes it. */
+        autotest_report_request(AUTOTEST_CLIENT_GUI);
+    }
     if ( GUI_SHEET_ABOUT == me->sheet )
     {
         /* The update service: this page is where its answer shows. */
@@ -43210,258 +43292,625 @@ static void gui_test_say(const char *line)
     lv_subject_set_string(kgui_subject_loading_text, text);
 }
 
-/**
- * @brief Say which row is being checked, and where the run is.
- *
- * @param me The AO.
- */
-static void gui_test_say_row(Gui const * const me)
-{
-    char line[64];
+/** @brief What the glass shows during a run. */
+typedef enum {
+    GUI_TEST_FACE_WHEEL = 0,  /**< Kody in his wheel and the check in flight. */
+    GUI_TEST_FACE_CARD,       /**< The card of a step that needs hands. */
+    GUI_TEST_FACE_TARGET      /**< The circle to touch. */
+} GuiTestFace;
 
+/** @brief What the buttons of the card on the glass answer. */
+typedef enum {
+    GUI_TEST_ASK_NONE = 0,    /**< It has none. */
+    GUI_TEST_ASK_TURN,        /**< Whether the run goes on past its hold. */
+    GUI_TEST_ASK_LIGHT,       /**< Whether the light is the colour it says. */
+    GUI_TEST_ASK_COLORS       /**< That the screen's colours may begin. */
+} GuiTestAsk;
+
+/** The rows of a run that are one check to the owner: the two of the buttons
+ *  and the two of the memory. */
+static const kgui_selftest_pair_t s_test_pairs[] = {
+    { AUTOTEST_ID_BUTTONS, AUTOTEST_ID_IOEXP },
+    { AUTOTEST_ID_MEM,     AUTOTEST_ID_PSRAM },
+};
+#define GUI_TEST_PAIRS_N ((uint8_t)(sizeof(s_test_pairs) / sizeof(s_test_pairs[0]))) /**< How many pairs. */
+#define GUI_TEST_STAMP_MAX 24U  /**< "31 Dec, 10:09" and its terminator, with room. */
+
+_Static_assert(((unsigned)KGUI_TESTBTN_UP == (unsigned)KDRV_BTN_UP)
+               && ((unsigned)KGUI_TESTBTN_DOWN == (unsigned)KDRV_BTN_DOWN)
+               && ((unsigned)KGUI_TESTBTN_LEFT == (unsigned)KDRV_BTN_LEFT)
+               && ((unsigned)KGUI_TESTBTN_RIGHT == (unsigned)KDRV_BTN_RIGHT)
+               && ((unsigned)KGUI_TESTBTN_BLUE == (unsigned)KDRV_BTN_TOP)
+               && ((unsigned)KGUI_TESTBTN_RED == (unsigned)KDRV_BTN_BOT),
+               "a card names the button the row asks for");
+_Static_assert(((unsigned)KGUI_TESTLIGHT_RED == (unsigned)LED_COLOUR_RED)
+               && ((unsigned)KGUI_TESTLIGHT_GREEN == (unsigned)LED_COLOUR_GREEN)
+               && ((unsigned)KGUI_TESTLIGHT_BLUE == (unsigned)LED_COLOUR_BLUE),
+               "a card names the colour the row lights");
+
+static void gui_test_tap(Gui * const me, kgui_testtap_t which);
+
+/**
+ * @brief A tap on the glass of a run.
+ *
+ * @param which What was tapped.
+ */
+static void on_test_tapped(kgui_testtap_t which)
+{
+    if ( gui_click_is_tap("the self-test") )
+    {
+        gui_test_tap(&l_gui, which);
+    }
+}
+
+/**
+ * @brief Put the step's face on the glass, from me->test_card.
+ *
+ * With no room for the view, the loading screen's one line says the title.
+ *
+ * @param me The AO, running the self-test.
+ */
+static void gui_test_show(Gui * const me)
+{
     if ( me->test_stopping )
     {
-        (void)snprintf(line, sizeof(line), "Stopping after this check");
+        kgui_testcard_stopping(&me->test_card);
     }
-    else if ( (AUTOTEST_ID_NFC_CARD == me->test_id)
-             || (AUTOTEST_ID_RFID_CARD == me->test_id) )
+    if ( !kgui_testview_make(&on_test_tapped) )
     {
-        (void)snprintf(line, sizeof(line), "%u of %u\nHold a card to the back",
-                       (unsigned)me->test_pos, (unsigned)me->test_rows);
+        gui_test_say(me->test_card.title);
+        if ( (NULL != kgui_screen_loading) && (lv_screen_active() != kgui_screen_loading) )
+        {
+            lv_screen_load(kgui_screen_loading);
+        }
+    }
+    else if ( (uint8_t)GUI_TEST_FACE_CARD == me->test_face )
+    {
+        kgui_testview_card(&me->test_card);
+    }
+    else if ( (uint8_t)GUI_TEST_FACE_TARGET == me->test_face )
+    {
+        kgui_testview_target(me->test_tx, me->test_ty, &me->test_card);
     }
     else
     {
-        (void)snprintf(line, sizeof(line), "%u of %u\n%s",
-                       (unsigned)me->test_pos, (unsigned)me->test_rows,
-                       autotest_row_label(me->test_id));
+        kgui_testview_running(me->test_card.title, me->test_card.line);
     }
-    gui_test_say(line);
 }
 
 /**
- * @brief How a row of the report reads on the page.
+ * @brief Show the card in me->test_card, with buttons that answer something.
  *
- * @param state AUTOTEST_ROW_*.
- * @return OK, Problem, No answer or Skipped.
+ * @param me  The AO, running the self-test.
+ * @param ask What they answer.
  */
-static const char *gui_test_state_word(uint8_t state)
+static void gui_test_card(Gui * const me, GuiTestAsk ask)
 {
-    const char *word = "-";
+    me->test_face = (uint8_t)GUI_TEST_FACE_CARD;
+    me->test_ask  = (uint8_t)ask;
+    gui_test_show(me);
+}
+
+/**
+ * @brief Whether a row shows its own steps, and so nothing before the first.
+ *
+ * @param id AUTOTEST_ID_*.
+ * @return true for the rows whose owners publish what they ask for.
+ */
+static bool gui_test_has_steps(uint8_t id)
+{
+    return (AUTOTEST_ID_POWER_PLUG == id) || (AUTOTEST_ID_BUTTONS == id)
+           || (AUTOTEST_ID_LED == id) || (AUTOTEST_ID_DISPLAY == id) || (AUTOTEST_ID_TP == id);
+}
+
+/**
+ * @brief A row begins: say which check is in flight, or what it asks for.
+ *
+ * @param me The AO, running the self-test; test_id is the row.
+ */
+static void gui_test_row_begins(Gui * const me)
+{
+    bool const fob = (AUTOTEST_ID_RFID_CARD == me->test_id);
+
+    me->test_ask  = (uint8_t)GUI_TEST_ASK_NONE;
+    me->test_slip = 0U;
+    if ( !kgui_selftest_goes_on(me->test_id, me->test_rows, s_test_pairs, GUI_TEST_PAIRS_N) )
+    {
+        me->test_at += 1U;
+    }
+    if ( fob || (AUTOTEST_ID_NFC_CARD == me->test_id) )
+    {
+        kgui_testcard_hold(&me->test_card, fob);
+        gui_test_card(me, GUI_TEST_ASK_NONE);
+    }
+    else if ( !gui_test_has_steps(me->test_id) )
+    {
+        uint8_t const named = kgui_selftest_named(me->test_id, s_test_pairs, GUI_TEST_PAIRS_N);
+
+        me->test_card.title = autotest_row_label(named);
+        kgui_testcard_count(me->test_at, kgui_selftest_total(me->test_rows, GUI_TEST_PAIRS_N),
+                            me->test_card.line);
+        me->test_face = (uint8_t)GUI_TEST_FACE_WHEEL;
+        gui_test_show(me);
+    }
+    else
+    {
+        /* Its first step is on its way, and draws over what is there. */
+    }
+}
+
+/**
+ * @brief Ask for the run to stop, once, and say so.
+ *
+ * A row in flight is not torn down: the run ends when that row does.
+ *
+ * @param me The AO, running the self-test.
+ */
+static void gui_test_stop(Gui * const me)
+{
+    if ( !me->test_stopping )
+    {
+        me->test_stopping = true;
+        me->test_held     = false;
+        gui_test_show(me);
+        autotest_cancel_request(AUTOTEST_CLIENT_GUI);
+    }
+}
+
+/**
+ * @brief The run goes on past its hold: the rows that need hands.
+ *
+ * @param me The AO, running the self-test.
+ */
+static void gui_test_go_on(Gui * const me)
+{
+    if ( me->test_held )
+    {
+        me->test_held  = false;
+        me->test_hands = true;
+        me->test_ask   = (uint8_t)GUI_TEST_ASK_NONE;
+        autotest_continue(AUTOTEST_CLIENT_GUI);
+    }
+}
+
+/**
+ * @brief Answer a row with a button of the glass.
+ *
+ * The rows read their answers from the board's two buttons, so a tap is
+ * published as the press and the release of the one it stands for.
+ *
+ * @param button KDRV_BTN_TOP for yes and next, KDRV_BTN_BOT for no.
+ */
+static void gui_test_answer(kdrv_button_t button)
+{
+    if ( !buttons_inject((uint8_t)button, true, false) )
+    {
+        KLOG_W(TAG, "self-test: the tap's answer was not published; the board's button still answers");
+    }
+    (void)buttons_inject((uint8_t)button, false, false);
+}
+
+/**
+ * @brief Do what a tap on the run's glass says.
+ *
+ * Nothing while the screen's colours are up: the card is not to be seen then.
+ *
+ * @param me    The AO, running the self-test.
+ * @param which What was tapped.
+ */
+static void gui_test_tap(Gui * const me, kgui_testtap_t which)
+{
+    uint8_t const ask   = me->test_ask;
+    bool const    right = (KGUI_TESTTAP_RIGHT == which);
+
+    if ( (0 == strcmp(s_gui_state, "selftest")) && !me->disp_row )
+    {
+        if ( (KGUI_TESTTAP_BACK == which)
+             || (((uint8_t)GUI_TEST_ASK_TURN == ask) && !right) )
+        {
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+            gui_test_stop(me);
+        }
+        else if ( (uint8_t)GUI_TEST_ASK_TURN == ask )
+        {
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+            gui_test_go_on(me);
+        }
+        else if ( (uint8_t)GUI_TEST_ASK_NONE != ask )
+        {
+            kdrv_button_t button = KDRV_BTN_BOT;
+
+            if ( right )
+            {
+                button = KDRV_BTN_TOP;
+            }
+            /* One answer a question: the next one is asked again. */
+            me->test_ask = (uint8_t)GUI_TEST_ASK_NONE;
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+            gui_test_answer(button);
+        }
+        else
+        {
+            /* The card has no button: nothing there takes a tap. */
+        }
+    }
+}
+
+/**
+ * @brief How a row of the report counts for the owner.
+ *
+ * @param id    AUTOTEST_ID_*.
+ * @param state AUTOTEST_ROW_*.
+ * @return Good, bad, not judged, or spared: a card or a fob that was not at
+ *         hand is no doubt about the board.
+ */
+static kgui_selftest_state_t gui_test_state(uint8_t id, uint8_t state)
+{
+    kgui_selftest_state_t how = KGUI_SELFTEST_OPEN;
 
     if ( AUTOTEST_ROW_PASS == state )
     {
-        word = "OK";
+        how = KGUI_SELFTEST_GOOD;
     }
     else if ( AUTOTEST_ROW_FAIL == state )
     {
-        word = "Problem";
+        how = KGUI_SELFTEST_BAD;
     }
-    else if ( AUTOTEST_ROW_TIMEOUT == state )
+    else if ( (AUTOTEST_ROW_SKIPPED == state)
+             && ((AUTOTEST_ID_NFC_CARD == id) || (AUTOTEST_ID_RFID_CARD == id)) )
     {
-        word = "No answer";
-    }
-    else if ( AUTOTEST_ROW_SKIPPED == state )
-    {
-        word = "Skipped";
+        how = KGUI_SELFTEST_SPARED;
     }
     else
     {
-        /* A state a later build wrote into the report. */
+        /* No answer, skipped, or a state a later build wrote. */
     }
-    return word;
+    return how;
 }
 
 /**
- * @brief Whether a row of the report is something to tell the owner about.
+ * @brief The checks of the kept report, the failures first.
  *
- * Only a row that failed is put first: one nobody judged shows in grey with
- * the rest, and the verdict counts it as not checked.
+ * A row this build has no name for, which another build's report can bring,
+ * is left out.
  *
- * @param state AUTOTEST_ROW_*.
- * @return true for a row that failed.
+ * @param me  The AO.
+ * @param out Receives them: AUTOTEST_RUN_MAX fit.
+ * @return How many.
  */
-static bool gui_test_is_problem(uint8_t state)
+static uint8_t gui_test_checks(Gui const * const me, kgui_selftest_check_t *out)
 {
-    return (AUTOTEST_ROW_FAIL == state);
+    uint8_t n = 0U;
+
+    for ( uint8_t i = 0U; i < me->test_rep_n; ++i )
+    {
+        uint8_t const id = me->test_rep_id[i];
+
+        if ( '\0' != autotest_row_label(id)[0] )
+        {
+            out[n].id    = id;
+            out[n].again = id;
+            out[n].state = gui_test_state(id, me->test_rep_state[i]);
+            ++n;
+        }
+    }
+    return kgui_selftest_fold(out, n, s_test_pairs, GUI_TEST_PAIRS_N);
 }
 
 /**
- * @brief Put one row of the report on the page.
+ * @brief Put one check on the page: its name, how it ended, and a press that
+ *        tries it again.
  *
  * @param me The AO.
- * @param i  Its place in the copy of the report.
+ * @param c  The check.
  */
-static void gui_test_row(Gui * const me, uint8_t i)
+static void gui_test_row(Gui * const me, const kgui_selftest_check_t *c)
 {
-    uint8_t const state = me->test_rep_state[i];
-    lv_color_t    tint  = KUI_COLOR_TEXT_ON_BG;
-    const void   *glyph = NULL;
-    const char   *sub   = gui_test_state_word(state);
+    lv_color_t  ground = KUI_COLOR_TEXT_MUTED;
+    lv_color_t  ink    = KUI_COLOR_TEXT;
+    const void *glyph  = &kui_glyph_info_30;
 
-    /* Every row is a Light Grey pill, and the outcome is said in its icon:
-     * a check in success green for a pass, a cross in error rose for a
-     * failure, and no icon for what was not judged - nobody answered it, or
-     * what it needs was not there. */
-    if ( AUTOTEST_ROW_PASS == state )
+    if ( KGUI_SELFTEST_BAD == c->state )
     {
-        tint  = KUI_COLOR_OK;
-        glyph = &kui_glyph_check;
+        ground = KUI_COLOR_DANGER;
+        ink    = KUI_COLOR_TEXT_ON_BG;
+        glyph  = &kui_glyph_x_30;
     }
-    else if ( AUTOTEST_ROW_FAIL == state )
+    else if ( KGUI_SELFTEST_GOOD == c->state )
     {
-        /* The row says what to tell somebody, not only that it failed. */
-        tint  = KUI_COLOR_DANGER;
-        glyph = &kui_glyph_x;
-        sub   = autotest_row_problem(me->test_rep_id[i]);
+        /* The kit's green, dark enough to read on the grey. */
+        ink   = lv_color_darken(KUI_COLOR_OK, LV_OPA_30);
+        glyph = &kui_glyph_check_30;
     }
     else
     {
-        /* No answer, or skipped: not judged, and so no state to show. */
+        /* Not judged: no state to show. */
     }
-    lv_obj_t * const row = gui_sheet_row(me,
-                                         autotest_row_label(me->test_rep_id[i]),
-                                         sub, KUI_COLOR_SURFACE, glyph, NULL);
-    if ( NULL != row )
-    {
-        me->sheet_tag[me->sheet_n - 1U] =
-            (uint16_t)((uint16_t)GUI_TAG_TEST_ROW
-                       + (uint16_t)me->test_rep_id[i]);
-        gui_row_tint(row, tint);
-    }
+    gui_row_state(gui_page_row_tap(me, (uint16_t)((uint16_t)GUI_TAG_TEST_ROW + (uint16_t)c->again),
+                                   autotest_row_label(c->id), kgui_selftest_word(c->state), glyph),
+                  ground, ink);
 }
 
 /**
- * @brief Write the Self-test page: when it last ran and how it went, the row
- *        that runs it, and the rows of that last run with the problems first.
+ * @brief When the last run was, as "31 Dec, 10:09".
  *
- * @param me The AO.
+ * @param me  The AO.
+ * @param out Receives it; "" when the clock was not set then.
  */
-static void gui_test_fill(Gui * const me)
+static void gui_test_stamp(Gui const * const me, char out[GUI_TEST_STAMP_MAX])
 {
     static const char *const MONTHS[12] = {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     };
-    GuiSetLook const            look  = gui_more_look((uint8_t)GUI_MORE_TEST);
-    kgui_selftest_tally_t const tally = gui_test_tally(me);
-    char                        how[KGUI_SELFTEST_VERDICT_MAX];
-    char                        sub[40];
+    struct tm at = { 0 };
 
-    /* All good only when every row passed; else what failed, or else how
-     * many rows nobody judged (kgui_selftest.h). */
-    kgui_selftest_verdict(&tally, how, sizeof(how));
-    (void)snprintf(sub, sizeof(sub), "%s", how);
-    if ( (0U < tally.rows) && (0U != me->test_rep_when) )
+    out[0] = '\0';
+    /* The run is stamped in UTC and read in the zone the owner sees
+     * everywhere else. */
+    if ( (0U != me->test_rep_when) && gui_local_tm_of((uint64_t)me->test_rep_when, &at) )
     {
-        /* The run is stamped in UTC and read in the zone the owner sees
-         * everywhere else. */
-        struct tm at = { 0 };
-
-        if ( gui_local_tm_of((uint64_t)me->test_rep_when, &at) )
-        {
-            /* The verdict first: a row too narrow for the whole stamp dots
-             * the date, not the answer. */
-            (void)snprintf(sub, sizeof(sub), "%s - %d %s %02d:%02d", how,
-                           at.tm_mday, MONTHS[at.tm_mon % 12],
-                           gui_hour_shown(me, at.tm_hour), at.tm_min);
-        }
+        (void)snprintf(out, GUI_TEST_STAMP_MAX, "%d %s, %02d:%02d", at.tm_mday,
+                       MONTHS[at.tm_mon % 12], gui_hour_shown(me, at.tm_hour), at.tm_min);
     }
-    gui_sheet_header(me, look.glyph, look.col, look.title, "");
-
-    /* Plain, like About's Update: it is a thing to do, not one option of a
-     * column, so it wears no empty disc. Its value is the last run's stamp:
-     * how it ended and when, as the page's subtitle used to say. */
-    (void)gui_page_action(me, (uint16_t)GUI_TAG_TEST_START, "Run the test", sub, GUI_ACT_PRIMARY);
-    /* The last run: what needs telling first, then the rest in the order
-     * they ran. */
-    for ( uint8_t i = 0U; i < me->test_rep_n; ++i )
-    {
-        if ( gui_test_is_problem(me->test_rep_state[i]) )
-        {
-            gui_test_row(me, i);
-        }
-    }
-    for ( uint8_t i = 0U; i < me->test_rep_n; ++i )
-    {
-        if ( !gui_test_is_problem(me->test_rep_state[i]) )
-        {
-            gui_test_row(me, i);
-        }
-    }
-    gui_sheet_caption(me, kgui_selftest_footer(&tally));
 }
 
 /**
- * @brief Count the rows of the kept report by how they ended.
+ * @brief The Self-test page: how the last run went, the way to every check,
+ *        and the run.
+ *
+ * What failed stands at the top, a row each, and tries itself again; with
+ * nothing failed one row says so, with its date.
  *
  * @param me The AO.
- * @return The run's rows, those that passed and those that failed.
+ */
+static void gui_test_fill(Gui * const me)
+{
+    kgui_selftest_check_t       checks[AUTOTEST_RUN_MAX];
+    uint8_t const               n     = gui_test_checks(me, checks);
+    kgui_selftest_tally_t const tally = kgui_selftest_count(checks, n);
+    char                        words[KGUI_SELFTEST_VERDICT_MAX];
+
+    gui_sheet_header(me, NULL, KUI_COLOR_OFF, "Self-test", "");
+    for ( uint8_t i = 0U; tally.failed > i; ++i )
+    {
+        gui_test_row(me, &checks[i]);
+    }
+    if ( 0U == tally.failed )
+    {
+        char        stamp[GUI_TEST_STAMP_MAX];
+        const char *when  = NULL;
+        const void *glyph = &kui_glyph_info_30;
+        bool const  good  = (0U < tally.rows) && (0U == tally.open);
+
+        kgui_selftest_verdict(&tally, words, sizeof(words));
+        gui_test_stamp(me, stamp);
+        if ( (0U < tally.rows) && ('\0' != stamp[0]) )
+        {
+            when = stamp;
+        }
+        if ( good )
+        {
+            glyph = &kui_glyph_check_30;
+        }
+        lv_obj_t * const row = gui_page_row(me, (uint16_t)GUI_TAG_TEST_READ, words, when, glyph,
+                                            KGUI_PAGEROW_READ, false);
+        if ( good )
+        {
+            gui_row_state(row, KUI_COLOR_OK, KUI_COLOR_TEXT);
+        }
+    }
+    if ( 0U < tally.rows )
+    {
+        kgui_selftest_list(&tally, words, sizeof(words));
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_TEST_LIST, "All checks", words,
+                           &kui_glyph_info_30, KGUI_PAGEROW_OPEN, false);
+    }
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_TEST_START, "Run the test", NULL, GUI_ACT_PRIMARY);
+    if ( 0U < tally.failed )
+    {
+        gui_sheet_caption(me, KGUI_SELFTEST_HELP);
+    }
+}
+
+/**
+ * @brief The page of every check of the last run, the failures first; a press
+ *        on one tries it again.
+ *
+ * @param me The AO.
+ */
+static void gui_checks_fill(Gui * const me)
+{
+    kgui_selftest_check_t checks[AUTOTEST_RUN_MAX];
+    uint8_t const         n = gui_test_checks(me, checks);
+
+    gui_sheet_header(me, NULL, KUI_COLOR_OFF, "All checks", "");
+    for ( uint8_t i = 0U; n > i; ++i )
+    {
+        gui_test_row(me, &checks[i]);
+    }
+}
+
+/**
+ * @brief The Self-test before its first run: what it takes, Later or Start.
+ *
+ * @param me The AO.
+ */
+static void gui_test_ask_fill(Gui * const me)
+{
+    me->sheet_locked = false;
+    gui_frame_begin(me);
+    gui_ask_card(me, KGUI_SELFTEST_ASK, KGUI_SELFTEST_ASK_LINE, KGUI_SELFTEST_LATER,
+                 KGUI_SELFTEST_START, GUI_ACT_PRIMARY);
+}
+
+/**
+ * @brief Count the checks of the kept report by how they ended.
+ *
+ * @param me The AO.
+ * @return The run's checks, those that failed and those nobody judged.
  */
 static kgui_selftest_tally_t gui_test_tally(Gui const * const me)
 {
-    kgui_selftest_tally_t t = { .rows = me->test_rep_n, .passed = 0U, .failed = 0U };
+    kgui_selftest_check_t checks[AUTOTEST_RUN_MAX];
+    uint8_t const         n = gui_test_checks(me, checks);
 
-    for ( uint8_t i = 0U; i < me->test_rep_n; ++i )
-    {
-        if ( AUTOTEST_ROW_PASS == me->test_rep_state[i] )
-        {
-            t.passed += 1U;
-        }
-        else if ( AUTOTEST_ROW_FAIL == me->test_rep_state[i] )
-        {
-            t.failed += 1U;
-        }
-        else
-        {
-            /* No answer, skipped, or a state a later build wrote: not judged. */
-        }
-    }
-    return t;
+    return kgui_selftest_count(checks, n);
 }
 
 /**
- * @brief A row of the Self-test page was acted on.
+ * @brief A row of the Self-test's pages was acted on.
  *
- * The first row asks AO_Autotest for the whole `user` run. Every row of the
- * last run's results asks for that one row again, by its name; its new
- * verdict replaces the old one in the kept report. Either answer arrives as
- * AUTOTEST_BEGIN_SIG, and a run that is taken takes the glass from there
- * (Gui_running).
+ * Run the test asks AO_Autotest for the whole `user` run. A check asks for
+ * its row again, by its name; its new verdict replaces the old one in the
+ * kept report. Either answer arrives as AUTOTEST_BEGIN_SIG, and a run that is
+ * taken takes the glass from there (Gui_running).
  *
  * @param me  The AO.
  * @param tag The row's tag.
  */
 static void gui_test_act(Gui * const me, uint16_t tag)
 {
-    (void)me;
     if ( (uint16_t)GUI_TAG_TEST_START == tag )
     {
+        me->test_list = false;
         autotest_run_request(AUTOTEST_CLIENT_GUI, AUTOTEST_G_USER, NULL);
+    }
+    else if ( (uint16_t)GUI_TAG_TEST_LIST == tag )
+    {
+        gui_sheet_open_kind(me, GUI_SHEET_CHECKS);
     }
     else if ( (uint16_t)GUI_TAG_TEST_ROW <= tag )
     {
         uint8_t const id = (uint8_t)(tag - (uint16_t)GUI_TAG_TEST_ROW);
 
+        me->test_list = (GUI_SHEET_CHECKS == me->sheet);
         autotest_run_request(AUTOTEST_CLIENT_GUI, AUTOTEST_G_NONE,
                              autotest_row_name(id));
     }
     else
     {
-        /* No other row on this page acts. */
+        /* No other row of these pages acts. */
+    }
+}
+
+/**
+ * @brief A step of the guided button row: the button it asks for.
+ *
+ * A press of another one is asked again by the row, and the card keeps saying
+ * so until the step is over. Any other outcome is not shown: the next step
+ * follows it at once, and the page says how the check ended.
+ *
+ * @param me The AO, running the self-test.
+ * @param t  The step.
+ */
+static void gui_test_step_button(Gui * const me, ButtonsTestEvt const * const t)
+{
+    bool const slip = (BTN_TEST_WRONG == t->phase) || (BTN_TEST_DOUBLE == t->phase);
+
+    if ( slip )
+    {
+        me->test_slip = t->step;
+    }
+    if ( slip || (BTN_TEST_PROMPT == t->phase) )
+    {
+        kgui_testcard_button(&me->test_card, t->button, t->step, t->total,
+                             t->step == me->test_slip);
+        gui_test_card(me, GUI_TEST_ASK_NONE);
+    }
+}
+
+/**
+ * @brief A step of the guided touch row: where the circle is.
+ *
+ * @param me The AO, running the self-test.
+ * @param t  The step.
+ */
+static void gui_test_step_touch(Gui * const me, TouchTestEvt const * const t)
+{
+    if ( TP_TEST_MISS == t->phase )
+    {
+        me->test_slip = t->step;
+    }
+    if ( (TP_TEST_MISS == t->phase) || (TP_TEST_PROMPT == t->phase) )
+    {
+        kgui_testcard_target(&me->test_card, t->step, t->total, t->step == me->test_slip);
+        me->test_tx   = (int16_t)t->tx;
+        me->test_ty   = (int16_t)t->ty;
+        me->test_face = (uint8_t)GUI_TEST_FACE_TARGET;
+        me->test_ask  = (uint8_t)GUI_TEST_ASK_NONE;
+        gui_test_show(me);
+    }
+}
+
+/**
+ * @brief A step of the charger's row.
+ *
+ * @param me    The AO, running the self-test.
+ * @param phase POWER_TEST_*.
+ */
+static void gui_test_step_plug(Gui * const me, uint8_t phase)
+{
+    kgui_testplug_t step = KGUI_TESTPLUG_IN;
+    bool            asks = true;
+
+    if ( POWER_TEST_PLUGGED == phase )
+    {
+        step = KGUI_TESTPLUG_BUSY;
+    }
+    else if ( POWER_TEST_ASK_UNPLUG == phase )
+    {
+        step = KGUI_TESTPLUG_OUT;
+    }
+    else
+    {
+        /* The charger is asked for, or it is an outcome: the next row
+         * follows that one. */
+        asks = (POWER_TEST_ASK_PLUG == phase);
+    }
+    if ( asks )
+    {
+        kgui_testcard_plug(&me->test_card, step);
+        gui_test_card(me, GUI_TEST_ASK_NONE);
+    }
+}
+
+/**
+ * @brief The run is over: back to the page it was asked for from.
+ *
+ * Settings' list first, then the Self-test page over it, and every check over
+ * that when the run was asked for there. A first run that was stopped left no
+ * report, and Settings' list is all there is to go back to.
+ *
+ * @param me      The AO, running the self-test.
+ * @param stopped It was stopped.
+ */
+static void gui_test_over(Gui * const me, bool stopped)
+{
+    autotest_report_request(AUTOTEST_CLIENT_GUI);
+    gui_sheet_open_kind(me, GUI_SHEET_MORE);
+    if ( !stopped || (0U < me->test_rep_n) )
+    {
+        gui_sheet_open_kind(me, GUI_SHEET_TEST);
+        if ( me->test_list )
+        {
+            gui_sheet_open_kind(me, GUI_SHEET_CHECKS);
+        }
     }
 }
 
 /**
  * @brief The self-test is running, and the glass is its.
  *
- * kgui_screen_loading, as the guided factory rows borrow it: Kody in his
- * wheel and one line, nothing to press, and the pad swallowed whole -
- * because the rows that need hands are answered on the very buttons that
- * would otherwise open a page or launch an app. AO_Autotest owns the order and the verdicts, and
- * each owner its own steps; this state says what is being checked, shows the
- * steps the owners publish, and reads two buttons of its own: TOP answers
- * the hold between the two halves of the run, and BOT asks for the run to
- * stop - before the hold only, because after it BOT is an owner's "no".
+ * The view of a run (kgui_testview.h): Kody in his wheel with the check in
+ * flight, and a card for each step that needs hands. The pad is swallowed
+ * whole, because the rows that need hands are answered on the very buttons
+ * that would otherwise open a page or launch an app. AO_Autotest owns the
+ * order and the verdicts, and each owner its own steps; this state says what
+ * is being checked and shows the steps the owners publish. The arrow stops the
+ * run at any time. Two buttons are read here as well: TOP answers the hold
+ * between the two halves of the run, and BOT stops the run - up to the hold
+ * only, because after it BOT is an owner's "no".
  *
  * No count towards the auto-lock runs here: nobody is expected to touch a
  * unit that asked to be left on a table.
@@ -43474,6 +43923,8 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
     {
         case Q_EXIT_SIG: {
             me->disp_row = false;
+            me->test_ask = (uint8_t)GUI_TEST_ASK_NONE;
+            kgui_testview_leave();
             status = Q_HANDLED();
             break;
         }
@@ -43481,11 +43932,11 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
             s_gui_state = "selftest";
             me->bot_hold = false;
             me->btn_held = 0U;
-            gui_test_say("Starting");
-            if ( NULL != kgui_screen_loading )
-            {
-                lv_screen_load(kgui_screen_loading);
-            }
+            me->test_card.title   = "Starting";
+            me->test_card.line[0] = '\0';
+            me->test_ask          = (uint8_t)GUI_TEST_ASK_NONE;
+            me->test_face         = (uint8_t)GUI_TEST_FACE_WHEEL;
+            gui_test_show(me);
             status = Q_HANDLED();
             break;
         }
@@ -43498,13 +43949,7 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
             {
                 me->test_pos = r->pos;
                 me->test_id  = r->id;
-                /* A row before this one may have left the touch target up. */
-                if ( (NULL != kgui_screen_loading)
-                    && (lv_screen_active() != kgui_screen_loading) )
-                {
-                    lv_screen_load(kgui_screen_loading);
-                }
-                gui_test_say_row(me);
+                gui_test_row_begins(me);
             }
             status = Q_HANDLED();
             break;
@@ -43513,7 +43958,8 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
             if ( AUTOTEST_CLIENT_GUI == Q_EVT_CAST(AutotestHoldEvt)->client )
             {
                 me->test_held = true;
-                gui_test_say("Now we need you\nTOP to continue");
+                kgui_testcard_turn(&me->test_card);
+                gui_test_card(me, GUI_TEST_ASK_TURN);
             }
             status = Q_HANDLED();
             break;
@@ -43524,20 +43970,19 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
             kgui_haptic_quiet_clear();
             if ( AUTOTEST_CLIENT_GUI == d->client )
             {
+                /* Back to the settings screen, with the page written from
+                 * the report this run left - or from the one before it, when
+                 * it was stopped and left none. */
+                gui_test_over(me, d->cancelled);
                 if ( d->cancelled )
                 {
                     KLOG_I(TAG, "self-test: over, stopped");
+                    kgui_hint(KGUI_SELFTEST_STOPPED);
                 }
                 else
                 {
                     KLOG_I(TAG, "self-test: over");
                 }
-                /* Back to the settings screen, with the page written from
-                 * the report this run left - or from the one before it, when
-                 * it was stopped and left none. */
-                autotest_report_request(AUTOTEST_CLIENT_GUI);
-                gui_sheet_open_kind(me, GUI_SHEET_MORE);
-                gui_sheet_open_kind(me, GUI_SHEET_TEST);
                 status = Q_TRAN(&Gui_settings);
             }
             else
@@ -43547,23 +43992,30 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
             break;
         }
         case BTN_TEST_SIG: {
-            gui_show_test_step(Q_EVT_CAST(ButtonsTestEvt));
+            gui_test_step_button(me, Q_EVT_CAST(ButtonsTestEvt));
             status = Q_HANDLED();
             break;
         }
         case LED_TEST_SIG: {
-            gui_show_led_step(Q_EVT_CAST(LedTestEvt));
+            LedTestEvt const * const t = Q_EVT_CAST(LedTestEvt);
+
+            if ( LED_TEST_ASK == t->phase )
+            {
+                kgui_testcard_light(&me->test_card, t->colour);
+                gui_test_card(me, GUI_TEST_ASK_LIGHT);
+            }
             status = Q_HANDLED();
             break;
         }
         case DISPLAY_TEST_SIG: {
-            /* The line goes up on the opening screen; from the first
+            /* The card goes up on the opening screen; from the first
              * question the colour on the glass is the question, and no pass
              * draws until the row ends (see Gui_running). */
             uint8_t const phase = Q_EVT_CAST(DisplayTestEvt)->phase;
             if ( DISPLAY_TEST_INTRO == phase )
             {
-                gui_show_display_intro();
+                kgui_testcard_colors(&me->test_card);
+                gui_test_card(me, GUI_TEST_ASK_COLORS);
             }
             else if ( DISPLAY_TEST_DONE == phase )
             {
@@ -43577,37 +44029,12 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
             break;
         }
         case TOUCH_TEST_SIG: {
-            TouchTestEvt const * const t = Q_EVT_CAST(TouchTestEvt);
-
-            if ( (TP_TEST_PROMPT == t->phase)
-                && (NULL != kgui_screen_touch_test)
-                && (lv_screen_active() != kgui_screen_touch_test) )
-            {
-                lv_screen_load(kgui_screen_touch_test);
-            }
-            gui_show_tp_step(me, t);
+            gui_test_step_touch(me, Q_EVT_CAST(TouchTestEvt));
             status = Q_HANDLED();
             break;
         }
         case POWER_TEST_SIG: {
-            uint8_t const phase = Q_EVT_CAST(PowerTestEvt)->phase;
-
-            if ( POWER_TEST_ASK_PLUG == phase )
-            {
-                gui_test_say("Plug in the charger");
-            }
-            else if ( POWER_TEST_PLUGGED == phase )
-            {
-                gui_test_say("Checking the charger\nKeep it plugged in");
-            }
-            else if ( POWER_TEST_ASK_UNPLUG == phase )
-            {
-                gui_test_say("Now unplug the charger");
-            }
-            else
-            {
-                /* An outcome: the next row's line follows it. */
-            }
+            gui_test_step_plug(me, Q_EVT_CAST(PowerTestEvt)->phase);
             status = Q_HANDLED();
             break;
         }
@@ -43618,20 +44045,11 @@ static QState Gui_selftest(Gui * const me, QEvt const * const e)
             {
                 if ( me->test_held && ((uint8_t)KDRV_BTN_TOP == b->id) )
                 {
-                    me->test_held  = false;
-                    me->test_hands = true;
-                    gui_test_say("Starting");
-                    autotest_continue(AUTOTEST_CLIENT_GUI);
+                    gui_test_go_on(me);
                 }
-                else if ( !me->test_hands && !me->test_stopping
-                         && ((uint8_t)KDRV_BTN_BOT == b->id) )
+                else if ( !me->test_hands && ((uint8_t)KDRV_BTN_BOT == b->id) )
                 {
-                    /* Asked, and said: a row in flight is not torn down, so
-                     * the run ends when that row does. */
-                    me->test_stopping = true;
-                    me->test_held     = false;
-                    gui_test_say_row(me);
-                    autotest_cancel_request(AUTOTEST_CLIENT_GUI);
+                    gui_test_stop(me);
                 }
                 else
                 {

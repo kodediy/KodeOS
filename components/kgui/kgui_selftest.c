@@ -1,40 +1,182 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /**
  * @file kgui_selftest.c
- * @brief What the Self-test page says about the last run (kgui_selftest.h).
+ * @brief What the Self-test says about the last run (kgui_selftest.h).
  */
 #include "kgui_selftest.h"
 
 #include <stdio.h>
 
-/**
- * @brief The rows nobody judged: no answer came, what a row needs was not
- *        there, or a state this build does not know.
- *
- * @param t The tally.
- * @return The rows that neither passed nor failed; 0 when the two outnumber the rows.
- */
-static uint8_t selftest_unchecked(const kgui_selftest_tally_t *t)
-{
-    uint32_t const judged = (uint32_t)t->passed + (uint32_t)t->failed;
-    uint8_t        none   = 0U;
+/** The states in the order the page lists them. */
+static const kgui_selftest_state_t LISTED[] = {
+    KGUI_SELFTEST_BAD, KGUI_SELFTEST_OPEN,
+};
 
-    if ( judged < (uint32_t)t->rows )
+#define SELFTEST_LISTED_N ((uint8_t)(sizeof(LISTED) / sizeof(LISTED[0]))) /**< The states that come before the rest. */
+
+uint8_t kgui_selftest_named(uint8_t id, const kgui_selftest_pair_t *pairs, uint8_t n_pairs)
+{
+    uint8_t named = id;
+
+    for ( uint8_t p = 0U; n_pairs > p; ++p )
     {
-        none = (uint8_t)((uint32_t)t->rows - judged);
+        if ( pairs[p].part == id )
+        {
+            named = pairs[p].main;
+        }
     }
-    return none;
+    return named;
+}
+
+/**
+ * @brief Bring the checks of one state to the front, each in its order.
+ *
+ * @param rows  The checks.
+ * @param n     How many.
+ * @param at    Where the front is.
+ * @param state Which ones come.
+ * @return Where the front is after them.
+ */
+static uint8_t selftest_bring(kgui_selftest_check_t *rows, uint8_t n, uint8_t at,
+                              kgui_selftest_state_t state)
+{
+    uint8_t front = at;
+
+    for ( uint8_t i = at; n > i; ++i )
+    {
+        if ( rows[i].state == state )
+        {
+            kgui_selftest_check_t const one = rows[i];
+
+            for ( uint8_t k = i; front < k; --k )
+            {
+                rows[k] = rows[k - 1U];
+            }
+            rows[front] = one;
+            ++front;
+        }
+    }
+    return front;
+}
+
+uint8_t kgui_selftest_fold(kgui_selftest_check_t *rows, uint8_t n,
+                           const kgui_selftest_pair_t *pairs, uint8_t n_pairs)
+{
+    uint8_t kept  = 0U;
+    uint8_t front = 0U;
+
+    for ( uint8_t i = 0U; n > i; ++i )
+    {
+        kgui_selftest_check_t one   = rows[i];
+        uint8_t               place = kept;
+
+        one.again = one.id;
+        one.id    = kgui_selftest_named(one.id, pairs, n_pairs);
+        for ( uint8_t k = 0U; kept > k; ++k )
+        {
+            if ( rows[k].id == one.id )
+            {
+                place = k;
+            }
+        }
+        if ( place == kept )
+        {
+            rows[kept] = one;
+            ++kept;
+        }
+        else if ( (one.state > rows[place].state)
+                 || ((one.state == rows[place].state) && (one.again == one.id)) )
+        {
+            /* The worse of the two is what the check says; alike, the row
+             * that names it is the one to try again. */
+            rows[place] = one;
+        }
+        else
+        {
+            /* The one that is there says it already. */
+        }
+    }
+    for ( uint8_t s = 0U; SELFTEST_LISTED_N > s; ++s )
+    {
+        front = selftest_bring(rows, kept, front, LISTED[s]);
+    }
+    return kept;
+}
+
+uint8_t kgui_selftest_total(uint8_t rows, uint8_t n_pairs)
+{
+    uint8_t total = rows;
+
+    if ( (2U * (uint32_t)n_pairs) <= (uint32_t)rows )
+    {
+        total = (uint8_t)(rows - n_pairs);
+    }
+    return total;
+}
+
+bool kgui_selftest_goes_on(uint8_t id, uint8_t rows, const kgui_selftest_pair_t *pairs,
+                           uint8_t n_pairs)
+{
+    bool on = false;
+
+    if ( kgui_selftest_total(rows, n_pairs) < rows )
+    {
+        for ( uint8_t p = 0U; n_pairs > p; ++p )
+        {
+            on = on || (pairs[p].main == id);
+        }
+    }
+    return on;
+}
+
+const char *kgui_selftest_word(kgui_selftest_state_t state)
+{
+    const char *word = KGUI_SELFTEST_WORD_OPEN;
+
+    if ( KGUI_SELFTEST_GOOD == state )
+    {
+        word = KGUI_SELFTEST_WORD_GOOD;
+    }
+    else if ( KGUI_SELFTEST_BAD == state )
+    {
+        word = KGUI_SELFTEST_WORD_BAD;
+    }
+    else
+    {
+        /* Not judged, whatever the reason. */
+    }
+    return word;
+}
+
+kgui_selftest_tally_t kgui_selftest_count(const kgui_selftest_check_t *checks, uint8_t n)
+{
+    kgui_selftest_tally_t t = { .rows = n, .failed = 0U, .open = 0U };
+
+    for ( uint8_t i = 0U; n > i; ++i )
+    {
+        if ( KGUI_SELFTEST_BAD == checks[i].state )
+        {
+            t.failed += 1U;
+        }
+        else if ( KGUI_SELFTEST_OPEN == checks[i].state )
+        {
+            t.open += 1U;
+        }
+        else
+        {
+            /* It passed, or it was spared. */
+        }
+    }
+    return t;
 }
 
 void kgui_selftest_verdict(const kgui_selftest_tally_t *t, char *out, size_t cap)
 {
-    uint8_t const unchecked = selftest_unchecked(t);
-
     if ( (NULL == out) || (0U == cap) )
     {
         return;
     }
-    /* A failure is told first; the rows nobody judged only when none failed. */
+    /* A failure is told first; the checks nobody judged only when none failed. */
     if ( 0U == t->rows )
     {
         (void)snprintf(out, cap, "%s", KGUI_SELFTEST_NEVER);
@@ -47,9 +189,9 @@ void kgui_selftest_verdict(const kgui_selftest_tally_t *t, char *out, size_t cap
     {
         (void)snprintf(out, cap, "%u problems", (unsigned)t->failed);
     }
-    else if ( 0U < unchecked )
+    else if ( 0U < t->open )
     {
-        (void)snprintf(out, cap, "%u not checked", (unsigned)unchecked);
+        (void)snprintf(out, cap, "%u not checked", (unsigned)t->open);
     }
     else
     {
@@ -57,51 +199,18 @@ void kgui_selftest_verdict(const kgui_selftest_tally_t *t, char *out, size_t cap
     }
 }
 
-void kgui_selftest_row(const kgui_selftest_tally_t *t, char *out, size_t cap)
+void kgui_selftest_list(const kgui_selftest_tally_t *t, char *out, size_t cap)
 {
-    uint8_t const unchecked = selftest_unchecked(t);
-
     if ( (NULL == out) || (0U == cap) )
     {
         return;
     }
-    if ( 0U == t->rows )
+    if ( 0U < t->failed )
     {
-        (void)snprintf(out, cap, "%s", KGUI_SELFTEST_NEVER);
-    }
-    else if ( 0U < t->failed )
-    {
-        char verdict[KGUI_SELFTEST_VERDICT_MAX];
-
-        kgui_selftest_verdict(t, verdict, sizeof(verdict));
-        (void)snprintf(out, cap, "Last run: %s", verdict);
-    }
-    else if ( 0U < unchecked )
-    {
-        /* "not checked" does not fit the row after "Last run: ". */
-        (void)snprintf(out, cap, "Last run: %u untested", (unsigned)unchecked);
+        kgui_selftest_verdict(t, out, cap);
     }
     else
     {
-        (void)snprintf(out, cap, "Last run: all good");
+        (void)snprintf(out, cap, "%u", (unsigned)t->rows);
     }
-}
-
-const char *kgui_selftest_footer(const kgui_selftest_tally_t *t)
-{
-    const char *foot = KGUI_SELFTEST_FOOT_AGAIN;
-
-    if ( 0U == t->rows )
-    {
-        foot = KGUI_SELFTEST_FOOT_FIRST;
-    }
-    else if ( 0U < t->failed )
-    {
-        foot = KGUI_SELFTEST_FOOT_FAILED;
-    }
-    else
-    {
-        /* Nothing failed: a row not checked is tested again the same way. */
-    }
-    return foot;
 }
