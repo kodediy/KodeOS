@@ -24,7 +24,7 @@ extern "C" {
 #define KGUI_HINT_Y        10    /**< The capsule's top. */
 #define KGUI_HINT_TALL     46    /**< The capsule's height. */
 #define KGUI_HINT_PAD_X    22    /**< From the words to the capsule's ends. */
-#define KGUI_HINT_BAND_H   64    /**< The rows a title and its arrow stand in: a hint takes them whole. */
+#define KGUI_HINT_BAND_H   60    /**< The rows a title and its arrow stand in: a hint takes them whole. */
 
 /**
  * @brief Whether the glass has a title at its top now.
