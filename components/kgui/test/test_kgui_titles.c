@@ -117,9 +117,9 @@ void test_the_details_line_says_the_same_title(void)
 /* What a hint says fits its one line, whatever became of a Remove. */
 void test_the_ends_of_a_remove_fit_a_hint(void)
 {
-    for ( uint32_t status = 0U; UINT8_MAX >= status; ++status )
+    for ( uint32_t end = (uint32_t)KGUI_REMOVE_GONE; (uint32_t)KGUI_REMOVE_FAILED >= end; ++end )
     {
-        const char * const words = kgui_dtext_remove_end((uint8_t)status);
+        const char * const words = kgui_dtext_remove_hint((kgui_remove_end_t)end);
 
         if ( NULL != words )
         {

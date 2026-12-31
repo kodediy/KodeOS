@@ -16,8 +16,9 @@
 #define DT_TENTHS      10U                    /**< Tenths in a whole. */
 #define DT_SEP         " \xC2\xB7 "           /**< Between the version and the category: a middle dot, one line in the caption face. */
 #define DT_RM_LEFT     "Couldn't delete it all" /**< A Remove that left a file or a folder behind. */
-#define DT_RM_NOTHING  "Nothing to remove"    /**< A Remove that found nothing of that name. */
-#define DT_RM_SILENT   "No answer" /**< A Remove whose files were not looked at. */
+#define DT_RM_WHOLE    "Couldn't delete it"   /**< A Remove that took nothing. */
+#define DT_RM_FILES    "Some files are left." /**< The card's sentence for one that left something. */
+#define DT_RM_BUSY     "Busy. Try again."     /**< ...and for one its owner had no room for. */
 
 /**
  * @brief Whether a character is a decimal digit.
@@ -165,29 +166,108 @@ void kgui_dtext_meta(const char *category, const char *version, const char *size
     dtx_join(out, cap, size);
 }
 
-const char *kgui_dtext_remove_end(uint8_t status)
+void kgui_dtext_meta_fit(const char *category, const char *version, const char *size,
+                         kgui_dtext_px_fn px, int32_t room, char *out, size_t cap)
 {
-    const char *words = DT_RM_SILENT;
-
-    if ( (uint8_t)KODE_OK == status )
+    kgui_dtext_meta(category, version, size, out, cap);
+    if ( (NULL != out) && (0U < cap) && (NULL != px) && (room < px(out)) )
     {
-        words = NULL;
+        kgui_dtext_meta(NULL, version, size, out, cap);
     }
-    else if ( (uint8_t)KODE_IO_ERROR == status )
+}
+
+int32_t kgui_dtext_words_lines(int32_t name_lines)
+{
+    int32_t lines = KGUI_DTEXT_LINES - name_lines;
+
+    if ( KGUI_DTEXT_WORDS_LINES < lines )
     {
-        words = DT_RM_LEFT;
+        lines = KGUI_DTEXT_WORDS_LINES;
+    }
+    return lines;
+}
+
+kgui_remove_end_t kgui_dtext_remove_end(uint8_t status, bool image, uint32_t files)
+{
+    kgui_remove_end_t end = KGUI_REMOVE_FAILED;
+
+    if ( ((uint8_t)KODE_OK == status) || ((uint8_t)KODE_ERROR == status) )
+    {
+        /* KODE_ERROR is an erase that found nothing of that name. */
+        end = KGUI_REMOVE_GONE;
+    }
+    else if ( image || (0U < files) )
+    {
+        end = KGUI_REMOVE_PART;
     }
     else if ( (uint8_t)KODE_DENIED == status )
     {
-        words = KGUI_CARD_BUSY;   /* a Remove refused by a busy owner */
-    }
-    else if ( (uint8_t)KODE_ERROR == status )
-    {
-        words = DT_RM_NOTHING;
+        end = KGUI_REMOVE_BUSY;
     }
     else
     {
-        /* No answer, or no room to ask: the files were not looked at. */
+        /* Nothing would go, or no answer came. */
+    }
+    return end;
+}
+
+void kgui_dtext_remove_title(kgui_remove_end_t end, const char *name, char *out, size_t cap)
+{
+    const char *format = "Couldn't delete %s";
+
+    if ( KGUI_REMOVE_GONE == end )
+    {
+        format = "%s deleted";
+    }
+    else if ( KGUI_REMOVE_PART == end )
+    {
+        format = "Couldn't delete all of %s";
+    }
+    else
+    {
+        /* The whole app is still there. */
+    }
+    (void)snprintf(out, cap, format, name);
+}
+
+const char *kgui_dtext_remove_line(kgui_remove_end_t end)
+{
+    const char *line = NULL;
+
+    if ( KGUI_REMOVE_PART == end )
+    {
+        line = DT_RM_FILES;
+    }
+    else if ( KGUI_REMOVE_BUSY == end )
+    {
+        line = DT_RM_BUSY;
+    }
+    else
+    {
+        /* The title says it all. */
+    }
+    return line;
+}
+
+const char *kgui_dtext_remove_hint(kgui_remove_end_t end)
+{
+    const char *words = DT_RM_WHOLE;
+
+    if ( KGUI_REMOVE_GONE == end )
+    {
+        words = NULL;
+    }
+    else if ( KGUI_REMOVE_PART == end )
+    {
+        words = DT_RM_LEFT;
+    }
+    else if ( KGUI_REMOVE_BUSY == end )
+    {
+        words = KGUI_CARD_BUSY;
+    }
+    else
+    {
+        /* Nothing is known to have gone. */
     }
     return words;
 }

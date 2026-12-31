@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /**
  * @file kgui_details.c
- * @brief An app's details, and the two cards that remove it (kgui_details.h).
+ * @brief An app's details (kgui_details.h).
  */
 #include "kgui_details.h"
 
@@ -26,30 +26,17 @@
 #define DT_TOP_MIN      24                         /**< Where the page may begin at the earliest. */
 #define DT_ROOM_TOP     40                         /**< Where the room for the details' block begins. */
 #define DT_ROOM_AIR     24                         /**< Air kept between the block and the pills. */
-#define DT_DESC_LINES   3                          /**< Most lines the words may take; what does not fit is cut at a whole word with dots. */
 #define DT_DESC_MAX     64U                        /**< Room for the description, a cut one and its dots. */
 #define DT_DOTS         "..."                      /**< What a cut description ends with. */
 #define DT_PILL_X_LEFT  ((DT_W - ((2 * KGUI_SYS_PAIR_W) + KGUI_SYS_PAIR_GAP)) / 2) /**< The left pill of a pair: 24. */
 #define DT_PILL_X_RIGHT (DT_PILL_X_LEFT + KGUI_SYS_PAIR_W + KGUI_SYS_PAIR_GAP)     /**< ...and the right one: 213. */
 #define DT_PILL_X_ALONE ((DT_W - KGUI_SYS_PAIR_W) / 2)                           /**< A pill that stands alone: centred. */
-#define DT_WAIT_GLYPH_Y 126                        /**< The wait's glyph's top (drawn at DT_WAIT_PX, centred on the same middle). */
-#define DT_WAIT_PX      96                         /**< The wait's glyph, in pixels. */
-#define DT_WAIT_SRC_PX  64                         /**< ...and the apps glyph's own size. */
-#define DT_WAIT_TITLE_Y 226                        /**< The wait's title. */
-#define DT_WAIT_NAME_Y  280                        /**< The wait's name. */
 #define DT_WORD_OPEN    "Open"                     /**< The details' left pill. */
-#define DT_WORD_DELETE  "Delete"                   /**< The right pill of both pages. */
-#define DT_WORD_KEEP    "Keep"                     /**< The question's left pill. */
-#define DT_ASK_TITLE_A  "Delete "                  /**< The question's title before the name. */
-#define DT_ASK_TITLE_B  "?"                        /**< ...and after it. */
-#define DT_ASK_TITLE_MAX 64U                       /**< Room for the question's title: the words, a 31 character name and the mark. */
-#define DT_WAIT_TITLE   "Removing"                 /**< The wait's title. */
 
 /** What the pages are made of. */
 typedef struct {
     bool        open;                 /**< Everything below is built. */
     bool        ring;                 /**< The focus ring shows: a button is the input in use. */
-    bool        on_ask;               /**< The question's page is the one up (else the details'). */
     bool        has_left;             /**< The page up shows its left pill. */
     bool        has_right;            /**< ...and its right pill. */
     kgui_details_pill_t focus;        /**< The pill that holds the focus. */
@@ -57,21 +44,12 @@ typedef struct {
     lv_obj_t   *handle;               /**< The kit's handle, hidden while the pages stand; not owned. */
     lv_obj_t   *kit_disc;             /**< The kit's header disc, hidden while the pages stand; not owned. */
     lv_obj_t   *info;                 /**< The details page: every object of it is its child. */
-    lv_obj_t   *ask;                  /**< The question's page. */
-    lv_obj_t   *wait;                 /**< The wait's page. */
     lv_obj_t   *disc;                 /**< The icon disc. */
     lv_obj_t   *name;                 /**< The app's name. */
     lv_obj_t   *meta;                 /**< The category, the version and the size, under the name. */
     lv_obj_t   *desc;                 /**< The app's own words. */
     lv_obj_t   *pill_open;            /**< The details' Open pill. */
     lv_obj_t   *pill;                 /**< The details' red Delete pill. */
-    lv_obj_t   *ask_title;            /**< The question's title. */
-    lv_obj_t   *ask_caption;          /**< ...and its caption. */
-    lv_obj_t   *ask_keep;             /**< ...and its Keep pill. */
-    lv_obj_t   *ask_pill;             /**< ...and its red Delete pill. */
-    lv_obj_t   *wait_glyph;           /**< The wait's glyph. */
-    lv_obj_t   *wait_title;           /**< ...its title. */
-    lv_obj_t   *wait_name;            /**< ...and the app's name. */
     kgui_details_tap_fn tap;          /**< What a click on a pill asks. */
 } dt_ui_t;
 
@@ -223,89 +201,10 @@ static bool dt_build_info(void)
                          LV_TEXT_ALIGN_CENTER, DT_SIDE, DT_TEXT_W);
     s_dt.pill_open = dt_pill(s_dt.info, KGUI_DETAILS_PILL_LEFT, DT_WORD_OPEN, KUI_COLOR_ACTION,
                              KUI_COLOR_TEXT);
-    s_dt.pill = dt_pill(s_dt.info, KGUI_DETAILS_PILL_RIGHT, DT_WORD_DELETE, KUI_COLOR_DANGER,
-                        KUI_COLOR_TEXT_ON_BG);
+    s_dt.pill = dt_pill(s_dt.info, KGUI_DETAILS_PILL_RIGHT, KGUI_DTEXT_DELETE,
+                        KUI_COLOR_DANGER, KUI_COLOR_TEXT_ON_BG);
     return (NULL != s_dt.disc) && (NULL != s_dt.name) && (NULL != s_dt.meta)
            && (NULL != s_dt.desc) && (NULL != s_dt.pill_open) && (NULL != s_dt.pill);
-}
-
-/**
- * @brief Build the question's and the wait's objects.
- *
- * @return true when they all stand.
- */
-static bool dt_build_ask(void)
-{
-    s_dt.ask  = dt_page();
-    s_dt.wait = dt_page();
-    if ( (NULL == s_dt.ask) || (NULL == s_dt.wait) )
-    {
-        return false;
-    }
-    s_dt.ask_title = dt_label(s_dt.ask, &kui_font_display_40, KUI_COLOR_TEXT_ON_BG,
-                              LV_TEXT_ALIGN_CENTER, KGUI_SYS_ASK_X, KGUI_SYS_ASK_W);
-    s_dt.ask_caption = dt_label(s_dt.ask, &kui_font_body, KUI_COLOR_TEXT_MUTED,
-                                LV_TEXT_ALIGN_CENTER, KGUI_SYS_ASK_X, KGUI_SYS_ASK_W);
-    s_dt.ask_keep = dt_pill(s_dt.ask, KGUI_DETAILS_PILL_LEFT, DT_WORD_KEEP, KUI_COLOR_TEXT_ON_BG,
-                            KUI_COLOR_TEXT);
-    s_dt.ask_pill = dt_pill(s_dt.ask, KGUI_DETAILS_PILL_RIGHT, DT_WORD_DELETE, KUI_COLOR_DANGER,
-                            KUI_COLOR_TEXT_ON_BG);
-    s_dt.wait_title = dt_label(s_dt.wait, &kui_font_display_40, KUI_COLOR_TEXT_ON_BG,
-                               LV_TEXT_ALIGN_CENTER, 0, DT_W);
-    s_dt.wait_name = dt_label(s_dt.wait, &kui_font_body, KUI_COLOR_TEXT_MUTED,
-                              LV_TEXT_ALIGN_CENTER, DT_SIDE, DT_TEXT_W);
-    s_dt.wait_glyph = lv_image_create(s_dt.wait);
-    bool const ok = (NULL != s_dt.ask_title) && (NULL != s_dt.ask_caption)
-                    && (NULL != s_dt.ask_keep) && (NULL != s_dt.ask_pill)
-                    && (NULL != s_dt.wait_title) && (NULL != s_dt.wait_name)
-                    && (NULL != s_dt.wait_glyph);
-
-    if ( NULL != s_dt.ask_title )
-    {
-        lv_label_set_long_mode(s_dt.ask_title, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_hidden(s_dt.ask_title, false);
-    }
-    if ( NULL != s_dt.ask_caption )
-    {
-        lv_label_set_long_mode(s_dt.ask_caption, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_hidden(s_dt.ask_caption, false);
-    }
-    if ( (NULL != s_dt.ask_keep) && (NULL != s_dt.ask_pill) )
-    {
-        lv_obj_set_x(s_dt.ask_keep, DT_PILL_X_LEFT);
-        lv_obj_set_x(s_dt.ask_pill, DT_PILL_X_RIGHT);
-    }
-    if ( NULL != s_dt.wait_title )
-    {
-        lv_label_set_text_static(s_dt.wait_title, DT_WAIT_TITLE);
-        lv_obj_set_y(s_dt.wait_title, DT_WAIT_TITLE_Y);
-        lv_obj_set_hidden(s_dt.wait_title, false);
-    }
-    if ( NULL != s_dt.wait_name )
-    {
-        lv_obj_set_y(s_dt.wait_name, DT_WAIT_NAME_Y);
-        lv_obj_set_hidden(s_dt.wait_name, false);
-    }
-    if ( NULL != s_dt.wait_glyph )
-    {
-        uint32_t const scale = ((uint32_t)DT_WAIT_PX * (uint32_t)LV_SCALE_NONE) / (uint32_t)DT_WAIT_SRC_PX;
-
-        lv_image_set_src(s_dt.wait_glyph, &kui_glyph_apps_64);
-        lv_image_set_scale(s_dt.wait_glyph, scale);
-        lv_obj_set_style_image_recolor(s_dt.wait_glyph, KUI_COLOR_TEXT_ON_BG, 0);
-        lv_obj_set_style_image_recolor_opa(s_dt.wait_glyph, LV_OPA_COVER, 0);
-        lv_obj_set_pos(s_dt.wait_glyph, (DT_W - DT_WAIT_SRC_PX) / 2, DT_WAIT_GLYPH_Y);
-        lv_obj_set_clickable(s_dt.wait_glyph, false);
-    }
-    return ok;
-}
-
-/** @brief Hide every page. */
-static void dt_hide_all(void)
-{
-    lv_obj_set_hidden(s_dt.info, true);
-    lv_obj_set_hidden(s_dt.ask, true);
-    lv_obj_set_hidden(s_dt.wait, true);
 }
 
 bool kgui_details_open(lv_obj_t *card, kgui_details_tap_fn tap)
@@ -320,7 +219,7 @@ bool kgui_details_open(lv_obj_t *card, kgui_details_tap_fn tap)
         s_dt.card     = card;
         s_dt.handle   = lv_obj_find_by_name(card, "handle");
         s_dt.kit_disc = lv_obj_find_by_name(card, "hdr_disc");
-        ok = dt_build_info() && dt_build_ask();
+        ok = dt_build_info();
         if ( ok )
         {
             s_dt.open = true;
@@ -354,14 +253,6 @@ void kgui_details_close(void)
         if ( NULL != s_dt.info )
         {
             lv_obj_delete(s_dt.info);
-        }
-        if ( NULL != s_dt.ask )
-        {
-            lv_obj_delete(s_dt.ask);
-        }
-        if ( NULL != s_dt.wait )
-        {
-            lv_obj_delete(s_dt.wait);
         }
         /* The kit's parts go back as it made them. */
         if ( NULL != s_dt.handle )
@@ -447,15 +338,17 @@ static void dt_pills_place(lv_obj_t *left, lv_obj_t *right, bool show_left, bool
 }
 
 /**
- * @brief The description as it is shown: whole when it fits in DT_DESC_LINES
- *        lines, else cut at the last whole word that leaves room for the dots.
+ * @brief The description as it is shown: whole when it fits in the lines
+ *        there are, else cut at the last whole word that leaves room for the
+ *        dots.
  *
  * @param text What the app says of itself.
+ * @param most The lines there are.
  * @param out  Receives the words, terminated.
  * @param cap  Its size.
  * @return The number of lines the words take.
  */
-static int32_t dt_words_fit(const char *text, char *out, size_t cap)
+static int32_t dt_words_fit(const char *text, int32_t most, char *out, size_t cap)
 {
     int32_t const body = (int32_t)lv_font_get_line_height(&kui_font_body);
     lv_point_t    said;
@@ -464,7 +357,7 @@ static int32_t dt_words_fit(const char *text, char *out, size_t cap)
     (void)snprintf(out, cap, "%s", text);
     lv_text_get_size(&said, out, &kui_font_body, 0, 0, DT_TEXT_W, LV_TEXT_FLAG_NONE);
     end = strlen(out);
-    while ( ((DT_DESC_LINES * body) < (said.y + (body / 2))) && (0U < end) )
+    while ( ((most * body) < (said.y + (body / 2))) && (0U < end) )
     {
         /* Back to the end of the word before the last one. */
         while ( (0U < end) && (' ' != out[end - 1U]) )
@@ -484,12 +377,37 @@ static int32_t dt_words_fit(const char *text, char *out, size_t cap)
         }
         (void)snprintf(&out[end], cap - end, DT_DOTS);
         lv_text_get_size(&said, out, &kui_font_body, 0, 0, DT_TEXT_W, LV_TEXT_FLAG_NONE);
-        if ( (DT_DESC_LINES * body) < (said.y + (body / 2)) )
+        if ( (most * body) < (said.y + (body / 2)) )
         {
             out[end] = '\0';
         }
     }
     return (said.y + (body / 2)) / body;
+}
+
+/**
+ * @brief How many lines the name takes, KGUI_DTEXT_NAME_LINES at the most.
+ *
+ * @param name The app's name.
+ * @return 1 or more.
+ */
+static int32_t dt_name_lines(const char *name)
+{
+    int32_t const title = (int32_t)lv_font_get_line_height(&kui_font_title);
+    lv_point_t    said;
+    int32_t       lines;
+
+    lv_text_get_size(&said, name, &kui_font_title, 0, 0, DT_TEXT_W, LV_TEXT_FLAG_NONE);
+    lines = (said.y + (title / 2)) / title;
+    if ( 1 > lines )
+    {
+        lines = 1;
+    }
+    if ( KGUI_DTEXT_NAME_LINES < lines )
+    {
+        lines = KGUI_DTEXT_NAME_LINES;
+    }
+    return lines;
 }
 
 void kgui_details_info(const kgui_details_spec_t *spec)
@@ -498,8 +416,7 @@ void kgui_details_info(const kgui_details_spec_t *spec)
     {
         return;
     }
-    dt_hide_all();
-    s_dt.on_ask = false;
+    lv_obj_set_hidden(s_dt.info, true);
     kgui_list_disc_dress(s_dt.disc, KGUI_DETAILS_DISC_PX, spec->ground, spec->pic, spec->mono,
                          NULL, spec->glyph, spec->glyph_scale, spec->ink);
 
@@ -510,7 +427,8 @@ void kgui_details_info(const kgui_details_spec_t *spec)
     int32_t const title    = (int32_t)lv_font_get_line_height(&kui_font_title);
     char          words[DT_DESC_MAX];
     int32_t       lines    = 0;
-    int32_t       block    = KGUI_DETAILS_DISC_PX + DT_DISC_GAP + title;
+    int32_t const called   = dt_name_lines(dt_text(spec->name));
+    int32_t       block    = KGUI_DETAILS_DISC_PX + DT_DISC_GAP + (called * title);
     int32_t       y;
 
     if ( dt_known(spec->meta) )
@@ -519,7 +437,7 @@ void kgui_details_info(const kgui_details_spec_t *spec)
     }
     if ( dt_known(spec->description) )
     {
-        lines = dt_words_fit(spec->description, words, sizeof(words));
+        lines = dt_words_fit(spec->description, kgui_dtext_words_lines(called), words, sizeof(words));
         block += DT_GAP + (lines * body);
     }
     y = DT_ROOM_TOP + (((KGUI_SYS_PILL_Y - DT_ROOM_AIR - DT_ROOM_TOP) - block) / 2);
@@ -530,9 +448,10 @@ void kgui_details_info(const kgui_details_spec_t *spec)
     lv_obj_set_y(s_dt.disc, y);
     y += KGUI_DETAILS_DISC_PX + DT_DISC_GAP;
     lv_label_set_text(s_dt.name, dt_text(spec->name));
+    lv_obj_set_height(s_dt.name, called * title);
     lv_obj_set_y(s_dt.name, y);
     lv_obj_set_hidden(s_dt.name, false);
-    y += title;
+    y += called * title;
     if ( dt_known(spec->meta) )
     {
         lv_label_set_text(s_dt.meta, spec->meta);
@@ -552,63 +471,11 @@ void kgui_details_info(const kgui_details_spec_t *spec)
     lv_obj_set_hidden(s_dt.info, false);
 }
 
-void kgui_details_ask(const char *name)
-{
-    if ( !s_dt.open )
-    {
-        return;
-    }
-    dt_hide_all();
-    s_dt.on_ask = true;
-    char title[DT_ASK_TITLE_MAX];
-
-    (void)snprintf(title, sizeof(title), DT_ASK_TITLE_A "%s" DT_ASK_TITLE_B, dt_text(name));
-    {
-        int32_t const line = (int32_t)lv_font_get_line_height(&kui_font_display_40);
-        lv_point_t    size;
-        lv_point_t    said;
-        int32_t       rows;
-        int32_t       top = KGUI_SYS_ASK_Y;
-
-        lv_text_get_size(&size, title, &kui_font_display_40, 0, 0, KGUI_SYS_ASK_W, LV_TEXT_FLAG_NONE);
-        rows = (size.y + (line / 2)) / line;
-        if ( KGUI_SYS_ASK_TITLE_N < rows )
-        {
-            rows = KGUI_SYS_ASK_TITLE_N;
-        }
-        if ( 1 > rows )
-        {
-            rows = 1;
-        }
-        lv_text_get_size(&said, KGUI_DTEXT_DELETE_BODY, &kui_font_body, 0, 0, KGUI_SYS_ASK_W,
-                         LV_TEXT_FLAG_NONE);
-        lv_label_set_text(s_dt.ask_title, title);
-        lv_obj_set_height(s_dt.ask_title, rows * line);
-        lv_obj_set_y(s_dt.ask_title, top);
-        lv_label_set_text_static(s_dt.ask_caption, KGUI_DTEXT_DELETE_BODY);
-        lv_obj_set_size(s_dt.ask_caption, KGUI_SYS_ASK_W, said.y);
-        lv_obj_set_y(s_dt.ask_caption, top + (rows * line) + KGUI_SYS_ASK_GAP);
-    }
-    dt_pills_place(s_dt.ask_keep, s_dt.ask_pill, true, true);
-    lv_obj_set_hidden(s_dt.ask, false);
-}
-
-void kgui_details_wait(const char *name)
-{
-    if ( !s_dt.open )
-    {
-        return;
-    }
-    dt_hide_all();
-    lv_label_set_text(s_dt.wait_name, dt_text(name));
-    lv_obj_set_hidden(s_dt.wait, false);
-}
-
 bool kgui_details_origin(int32_t *cx, int32_t *cy, int32_t *size)
 {
     bool ok = false;
 
-    if ( s_dt.open && (NULL != s_dt.disc) && (!s_dt.on_ask) )
+    if ( s_dt.open && (NULL != s_dt.disc) )
     {
         lv_area_t a;
 
@@ -622,37 +489,32 @@ bool kgui_details_origin(int32_t *cx, int32_t *cy, int32_t *size)
     return ok;
 }
 
-void kgui_details_ring(bool shown)
+/**
+ * @brief Draw the ring round a pill, or take it off.
+ *
+ * @param pill The pill; NULL until it is built.
+ * @param lit  true for the ring.
+ */
+static void dt_pill_ring(lv_obj_t *pill, bool lit)
 {
-    lv_obj_t const *left  = s_dt.pill_open;
-    lv_obj_t const *right = s_dt.pill;
-
-    s_dt.ring = shown;
-    if ( s_dt.on_ask )
+    if ( NULL != pill )
     {
-        left  = s_dt.ask_keep;
-        right = s_dt.ask_pill;
-    }
-    lv_obj_t *const pills[] = { s_dt.pill_open, s_dt.pill, s_dt.ask_keep, s_dt.ask_pill };
-
-    for ( size_t i = 0U; (sizeof(pills) / sizeof(pills[0])) > i; ++i )
-    {
-        if ( NULL != pills[i] )
+        if ( lit )
         {
-            bool const mine = (pills[i] == left) || (pills[i] == right);
-            bool const here = ((pills[i] == left) && (KGUI_DETAILS_PILL_LEFT == s_dt.focus))
-                              || ((pills[i] == right) && (KGUI_DETAILS_PILL_RIGHT == s_dt.focus));
-
-            if ( shown && mine && here )
-            {
-                lv_obj_add_state(pills[i], LV_STATE_CHECKED);
-            }
-            else
-            {
-                lv_obj_remove_state(pills[i], LV_STATE_CHECKED);
-            }
+            lv_obj_add_state(pill, LV_STATE_CHECKED);
+        }
+        else
+        {
+            lv_obj_remove_state(pill, LV_STATE_CHECKED);
         }
     }
+}
+
+void kgui_details_ring(bool shown)
+{
+    s_dt.ring = shown;
+    dt_pill_ring(s_dt.pill_open, shown && (KGUI_DETAILS_PILL_LEFT == s_dt.focus));
+    dt_pill_ring(s_dt.pill, shown && (KGUI_DETAILS_PILL_RIGHT == s_dt.focus));
 }
 
 kgui_details_pill_t kgui_details_focus(void)

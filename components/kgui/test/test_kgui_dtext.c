@@ -133,19 +133,71 @@ void test_dtext_meta_fits_a_small_buffer(void)
     TEST_ASSERT_LESS_THAN_UINT32(sizeof(out), strlen(out));
 }
 
-/* A whole erase is said by the notice that names the app, not by a hint. */
+/* Ten pixels a byte: enough to tell a line that fits from one that does not. */
+static int32_t ten_px(const char *text)
+{
+    return (int32_t)(10U * strlen(text));
+}
+
+void test_dtext_meta_fit_drops_the_category_first(void)
+{
+    char out[KGUI_DTEXT_META_MAX];
+
+    kgui_dtext_meta_fit("Games", "1.0", "2 KB", &ten_px, 350, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Games \xC2\xB7 1.0 \xC2\xB7 2 KB", out);
+    kgui_dtext_meta_fit("Productivity", "1.10.12", "12.5 MB", &ten_px, 200, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("1.10.12 \xC2\xB7 12.5 MB", out);
+}
+
+void test_dtext_name_and_words_never_pass_four_lines(void)
+{
+    for ( int32_t name = 1; KGUI_DTEXT_NAME_LINES >= name; ++name )
+    {
+        TEST_ASSERT_TRUE(KGUI_DTEXT_LINES >= (name + kgui_dtext_words_lines(name)));
+    }
+    TEST_ASSERT_EQUAL_INT32(3, kgui_dtext_words_lines(1));
+    TEST_ASSERT_EQUAL_INT32(2, kgui_dtext_words_lines(2));
+}
+
+void test_dtext_remove_end_reads_what_went(void)
+{
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_GONE, kgui_dtext_remove_end((uint8_t)KODE_OK, true, 3U));
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_GONE, kgui_dtext_remove_end((uint8_t)KODE_ERROR, false, 0U));
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_PART, kgui_dtext_remove_end((uint8_t)KODE_IO_ERROR, true, 0U));
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_PART, kgui_dtext_remove_end((uint8_t)KODE_IO_ERROR, false, 1U));
+    /* The files were not looked at, and the image had already gone. */
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_PART, kgui_dtext_remove_end((uint8_t)KODE_DENIED, true, 0U));
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_PART, kgui_dtext_remove_end((uint8_t)KODE_TIMEOUT, true, 0U));
+    /* The directory could not be written: the app is where it was. */
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_FAILED, kgui_dtext_remove_end((uint8_t)KODE_IO_ERROR, false, 0U));
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_FAILED, kgui_dtext_remove_end((uint8_t)KODE_TIMEOUT, false, 0U));
+    TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_BUSY, kgui_dtext_remove_end((uint8_t)KODE_DENIED, false, 0U));
+}
+
 void test_dtext_remove_end_of_a_whole_erase_has_no_hint(void)
 {
-    TEST_ASSERT_NULL(kgui_dtext_remove_end((uint8_t)KODE_OK));
+    TEST_ASSERT_NULL(kgui_dtext_remove_hint(KGUI_REMOVE_GONE));
+    TEST_ASSERT_NULL(kgui_dtext_remove_line(KGUI_REMOVE_GONE));
 }
 
 void test_dtext_remove_end_says_what_went_wrong(void)
 {
-    TEST_ASSERT_EQUAL_STRING("Couldn't delete it all", kgui_dtext_remove_end((uint8_t)KODE_IO_ERROR));
-    TEST_ASSERT_EQUAL_STRING("Busy. Try again", kgui_dtext_remove_end((uint8_t)KODE_DENIED));
-    TEST_ASSERT_EQUAL_STRING("Nothing to remove", kgui_dtext_remove_end((uint8_t)KODE_ERROR));
-    TEST_ASSERT_EQUAL_STRING("No answer", kgui_dtext_remove_end((uint8_t)KODE_TIMEOUT));
-    TEST_ASSERT_EQUAL_STRING("No answer", kgui_dtext_remove_end((uint8_t)KODE_NO_RESOURCES));
+    char title[KGUI_DTEXT_TITLE_MAX];
+
+    kgui_dtext_remove_title(KGUI_REMOVE_GONE, "Chess", title, sizeof(title));
+    TEST_ASSERT_EQUAL_STRING("Chess deleted", title);
+    kgui_dtext_remove_title(KGUI_REMOVE_PART, "Chess", title, sizeof(title));
+    TEST_ASSERT_EQUAL_STRING("Couldn't delete all of Chess", title);
+    kgui_dtext_remove_title(KGUI_REMOVE_BUSY, "Chess", title, sizeof(title));
+    TEST_ASSERT_EQUAL_STRING("Couldn't delete Chess", title);
+    kgui_dtext_remove_title(KGUI_REMOVE_FAILED, "Chess", title, sizeof(title));
+    TEST_ASSERT_EQUAL_STRING("Couldn't delete Chess", title);
+    TEST_ASSERT_EQUAL_STRING("Some files are left.", kgui_dtext_remove_line(KGUI_REMOVE_PART));
+    TEST_ASSERT_EQUAL_STRING("Busy. Try again.", kgui_dtext_remove_line(KGUI_REMOVE_BUSY));
+    TEST_ASSERT_NULL(kgui_dtext_remove_line(KGUI_REMOVE_FAILED));
+    TEST_ASSERT_EQUAL_STRING("Couldn't delete it all", kgui_dtext_remove_hint(KGUI_REMOVE_PART));
+    TEST_ASSERT_EQUAL_STRING("Busy. Try again", kgui_dtext_remove_hint(KGUI_REMOVE_BUSY));
+    TEST_ASSERT_EQUAL_STRING("Couldn't delete it", kgui_dtext_remove_hint(KGUI_REMOVE_FAILED));
 }
 
 int main(void)
@@ -160,6 +212,9 @@ int main(void)
     RUN_TEST(test_dtext_meta_version_has_no_leading_zeros);
     RUN_TEST(test_dtext_meta_says_the_title_as_it_comes);
     RUN_TEST(test_dtext_meta_fits_a_small_buffer);
+    RUN_TEST(test_dtext_meta_fit_drops_the_category_first);
+    RUN_TEST(test_dtext_name_and_words_never_pass_four_lines);
+    RUN_TEST(test_dtext_remove_end_reads_what_went);
     RUN_TEST(test_dtext_remove_end_of_a_whole_erase_has_no_hint);
     RUN_TEST(test_dtext_remove_end_says_what_went_wrong);
     return UNITY_END();
