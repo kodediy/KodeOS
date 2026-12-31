@@ -3818,7 +3818,7 @@ static void gui_installed_icon(Gui const * const me, uint8_t idx, kgui_icon_spec
 static int8_t gui_installed_row(Gui const * const me, uint8_t idx);
 static bool gui_install_deciding(Gui const * const me);
 static bool gui_launch_scene(Gui * const me, kgui_icon_spec_t const *look,
-                             lv_obj_t const *disc);
+                             const char *name, lv_obj_t const *disc);
 static void gui_install_begin(Gui * const me, GuiEntry const * const file,
                               const char *source);
 static const char *gui_launch_word(Gui const * const me);
@@ -12951,7 +12951,7 @@ static void gui_launch_installed(Gui * const me, uint8_t idx, const char *source
     me->last_launch.run = true;
     (void)snprintf(me->last_launch.name, sizeof(me->last_launch.name), "%s", name);
     gui_installed_icon(me, idx, &look);
-    if ( gui_launch_scene(me, &look, disc) )
+    if ( gui_launch_scene(me, &look, me->installed[idx].face.name, disc) )
     {
         /* The icon flies from its disc, the Ring closes and the glass goes
          * black; the run is asked for when the fade is over
@@ -14254,18 +14254,19 @@ static bool gui_launch_origin(Gui const * const me, lv_obj_t const *from_disc,
  *
  * @param me   The AO.
  * @param look The icon that flies.
+ * @param name The app's name, written under it.
  * @param disc The disc it flies from; NULL for the row the launch is about.
  * @return true when the scene is on the glass.
  */
 static bool gui_launch_scene(Gui * const me, kgui_icon_spec_t const *look,
-                             lv_obj_t const *disc)
+                             const char *name, lv_obj_t const *disc)
 {
     kgui_grow_icon_t from;
     bool             ok = false;
 
     if ( gui_launch_origin(me, disc, &from) )
     {
-        ok = kgui_launch_begin(lv_layer_top(), look, &from, khal_time_ms());
+        ok = kgui_launch_begin(lv_layer_top(), look, name, &from, khal_time_ms());
     }
     if ( ok )
     {
@@ -22161,7 +22162,7 @@ typedef struct {
 static const GuiWriteWords *gui_write_words(uint8_t what)
 {
     static const GuiWriteWords WORDS[] = {
-        [KWRITE_APP]     = { "Installing", NULL },
+        [KWRITE_APP]     = { NULL, NULL },
         [KWRITE_APP_RUN] = { NULL, NULL },   /* No word, it is obviously loading */
         [KWRITE_OS]      = { NULL, NULL },   /* It adds nothing */
         [KWRITE_C5]      = { "Keep the Dot on", NULL },
@@ -30913,7 +30914,7 @@ static void gui_glow_reading(Gui * const me, kgui_charge_t state, uint8_t soc)
         me->glow_pct = soc;
         if ( KGUI_CHARGE_FULL == state )
         {
-            me->glow_pct = (uint8_t)KGUI_GLOW_FULL_PCT;
+            me->glow_pct = (uint8_t)KGUI_RING_FULL_PCT;
         }
         gui_tick_now(me);
     }

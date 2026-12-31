@@ -310,6 +310,16 @@ static uint8_t ring_spin_pos(const kgui_ring_t *r, uint32_t turned_ms)
     return pos;
 }
 
+/**
+ * @brief A glass ring's objects are deleted: its path's memory goes too.
+ *
+ * @param e The root's delete event, with the memory as its user data.
+ */
+static void ring_glass_gone(lv_event_t *e)
+{
+    lv_free(lv_event_get_user_data(e));
+}
+
 bool kgui_ring_create(kgui_ring_t *r, lv_obj_t *parent, int32_t size,
                       int32_t width, lv_color_t col, lv_color_t track)
 {
@@ -413,6 +423,7 @@ static bool ring_make_glass(kgui_ring_t *r, lv_obj_t *parent, int32_t width, int
                     lv_obj_set_hidden(g->dot, true);
                     ring_glass_build(g, (float)margin + ((float)width / 2.0F));
                     r->glass = g;
+                    (void)lv_obj_add_event_cb(g->root, ring_glass_gone, LV_EVENT_DELETE, g);
                     ring_reset(r);
                     ok = true;
                 }
