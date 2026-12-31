@@ -54,6 +54,7 @@ extern "C" {
 #define KGUI_CC_Y0           44
 /** The second row: the battery's liquid under Wi-Fi, Turn off under More. */
 #define KGUI_CC_Y1           160
+#define KGUI_CC_LOWER_PX     14    /**< How far everything goes down while a hint stands over the first row. */
 /** A circle's glyph, at the size the kit draws it. */
 #define KGUI_CC_GLYPH_PX     40
 /** The grab bar at the foot of the settings tab: subtle, and it says the tab can be taken from below. */
@@ -544,6 +545,17 @@ void kgui_screen_settings_battery(uint8_t pct, lv_color_t col);
  * @param run true to let it drift.
  */
 void kgui_screen_settings_wave(bool run);
+
+/**
+ * @brief Make room at the top of the settings screen for a hint, or take it
+ *        back.
+ *
+ * Nothing is redrawn while it already stands as asked.
+ *
+ * @param lower true for every control KGUI_CC_LOWER_PX lower; false for its
+ *              own place.
+ */
+void kgui_screen_settings_lower(bool lower);
 void kgui_screen_touch_test_build(void);  /**< @brief Build kgui_screen_touch_test. */
 
 /**

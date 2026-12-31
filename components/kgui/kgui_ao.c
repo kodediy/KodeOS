@@ -17432,6 +17432,7 @@ static void gui_curtain_look(Gui * const me, lv_obj_t const * const shot)
 {
     if ( shot == kgui_screen_settings )
     {
+        kgui_screen_settings_lower(false);
         gui_settings_select(me, me->set_sel);
         gui_cc_paint(me);
     }
@@ -17458,7 +17459,7 @@ static void gui_curtain_look(Gui * const me, lv_obj_t const * const shot)
  *
  * The settings cue says the curtain would open if the finger let go, and only
  * while a finger follows: a spring has no finger to tell. The lock pull has
- * its own, a hint in the top band, held while letting go would lock.
+ * none: the face that comes down says it.
  *
  * @param me  The AO.
  * @param now khal_time_ms().
@@ -17480,14 +17481,6 @@ static void gui_curtain_place(Gui * const me, uint32_t now)
     me->curtain_arm = armed;
     kgui_curtain_show(gui_curtain_offset(me),
                       armed && (GUI_CURTAIN_SETTINGS == me->curtain_kind));
-    if ( armed && gui_curtain_is_face(me->curtain_kind) )
-    {
-        kgui_hint_hold(KGUI_CURTAIN_LOCK_TEXT);
-    }
-    else
-    {
-        kgui_hint_clear();
-    }
 }
 
 /**
@@ -42527,6 +42520,9 @@ static QState gui_settings_events(Gui * const me, QEvt const * const e)
              * is up. */
             gui_ble_blink(me);
             gui_wish_lost(me);
+            /* A hint has its own place over the circles. */
+            kgui_screen_settings_lower((GUI_SHEET_NONE == me->sheet)
+                                       && (KGUI_HINT_NONE != kgui_hint_left_ms()));
             /* And the auto-lock's count, which a sheet up holds. */
             gui_idle_check(me);
             status = Q_SUPER(&Gui_running);
