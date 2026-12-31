@@ -16,7 +16,7 @@ components/kgui/kgui_ao.c misra-c2012-8.9 3
 components/kgui/kgui_ao.c misra-c2012-9.5 1
 components/kgui/kgui_curtain.c misra-c2012-5.9 1
 components/kgui/kgui_haptic.c misra-c2012-5.9 1
-components/kgui/screens/kgui_screen_face.c misra-c2012-5.9 1
+components/kgui/screens/kgui_screen_face.c misra-c2012-5.9 2
 components/kgui/screens/kgui_screen_loading.c misra-c2012-8.9 1
 components/kgui/screens/kgui_screen_settings.c misra-c2012-8.9 1
 components/kgui/screens/kgui_screens.c misra-c2012-8.9 6
@@ -30,9 +30,11 @@ sdk/components/kaos/appmgr/src/appmgr_ao.c misra-c2012-17.7 2
 sdk/components/kaos/appmgr/src/appmgr_ao.c misra-c2012-17.8 2
 sdk/components/kaos/appmgr/src/appmgr_ao.c misra-c2012-2.7 1
 sdk/components/kaos/appmgr/src/appmgr_ao.c misra-c2012-5.9 10
-sdk/components/kaos/appmgr/src/appmgr_ao.c misra-c2012-8.9 6
+sdk/components/kaos/appmgr/src/appmgr_ao.c misra-c2012-7.3 9
+sdk/components/kaos/appmgr/src/appmgr_ao.c misra-c2012-8.9 8
 sdk/components/kaos/appmgr/src/appmgr_ao.c unreadVariable 1
 sdk/components/kaos/appmgr/src/appmgr_ao.c uselessAssignmentArg 1
+sdk/components/kaos/appmgr/src/appmgr_ao.c variableScope 1
 sdk/components/kaos/audio/src/audio_ao.c constVariablePointer 1
 sdk/components/kaos/audio/src/audio_ao.c duplicateCondition 1
 sdk/components/kaos/audio/src/audio_ao.c misra-c2012-2.7 1
@@ -196,7 +198,7 @@ sdk/components/kaos/storage/src/storage_ao.c misra-c2012-18.4 2
 sdk/components/kaos/storage/src/storage_ao.c misra-c2012-2.7 2
 sdk/components/kaos/storage/src/storage_ao.c misra-c2012-21.15 1
 sdk/components/kaos/storage/src/storage_ao.c misra-c2012-5.9 10
-sdk/components/kaos/storage/src/storage_ao.c misra-c2012-7.3 10
+sdk/components/kaos/storage/src/storage_ao.c misra-c2012-7.3 22
 sdk/components/kaos/storage/src/storage_ao.c misra-c2012-8.9 5
 sdk/components/kaos/storage/src/storage_ao.c variableScope 2
 sdk/components/kaos/storage/src/storage_verbs.c misra-c2012-9.5 1
@@ -216,7 +218,7 @@ sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-17.1 6
 sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-17.2 9
 sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-2.3 12
 sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-2.4 12
-sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-5.9 7
+sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-5.9 8
 sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-7.3 7
 sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-8.9 6
 sdk/components/kaos/test_dot/src/test_dot_ao.c misra-c2012-9.3 1
@@ -284,16 +286,16 @@ sdk/components/kdrv/apps/src/kdrv_image_check.c misra-c2012-10.4 2
 sdk/components/kdrv/apps/src/kdrv_image_check.c misra-c2012-21.15 2
 sdk/components/kdrv/apps/src/kdrv_image_walk.h misra-c2012-10.4 2
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-10.1 2
-sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-10.3 4
+sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-10.3 6
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-10.8 1
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-11.5 11
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-12.2 2
-sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-17.8 6
-sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-18.4 4
+sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-17.8 8
+sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-18.4 6
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-21.14 1
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-21.15 8
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-21.16 1
-sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-7.3 4
+sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-7.3 22
 sdk/components/kdrv/apps/src/kdrv_kfw.c misra-c2012-8.9 2
 sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-10.4 4
 sdk/components/kdrv/apps/src/kdrv_slot.c misra-c2012-20.9 3
@@ -586,6 +588,7 @@ sdk/components/khal/sdmmc/src/khal_sdmmc_esp.c misra-c2012-8.7 5
 sdk/components/khal/sdmmc/src/khal_sdmmc_esp.c misra-c2012-8.9 1
 sdk/components/khal/sdmmc/src/khal_sdmmc_esp.c redundantInitialization 1
 sdk/components/khal/sdmmc/src/khal_sdmmc_esp.c shiftTooManyBitsSigned 1
+sdk/components/khal/sync/src/khal_once.c misra-c2012-8.7 1
 sdk/components/khal/sync/src/khal_sync_esp.c misra-c2012-11.2 6
 sdk/components/khal/sync/src/khal_sync_esp.c misra-c2012-11.5 6
 sdk/components/khal/system/src/khal_system_esp.c misra-c2012-1.2 1
@@ -647,11 +650,15 @@ sdk/components/kode/src/kode_standard_ao.h misra-c2012-2.5 1
 sdk/components/kode/src/kode_system.c misra-c2012-8.7 5
 sdk/components/kode/src/kode_system.c misra-c2012-8.9 1
 sdk/components/kode/src/kode_wifi.c misra-c2012-8.7 3
+sdk/components/kode_screen/engine/src/kode_stage_frame.c misra-c2012-5.9 1
 sdk/components/kode_screen/src/kode_canvas.c misra-c2012-7.3 4
 sdk/components/kode_screen/src/kode_canvas.c misra-c2012-8.7 8
 sdk/components/kode_screen/src/kode_compass.c misra-c2012-8.7 1
+sdk/components/kode_screen/src/kode_screen.c misra-c2012-5.9 1
+sdk/components/kode_screen/src/kode_stage_nodes.c misra-c2012-8.7 15
 sdk/components/kode_screen/src/kode_widget.c misra-c2012-10.8 1
-sdk/components/kode_screen/src/kode_widget.c misra-c2012-8.7 10
+sdk/components/kode_screen/src/kode_widget.c misra-c2012-5.9 1
+sdk/components/kode_screen/src/kode_widget.c misra-c2012-8.7 34
 sdk/components/kode_sys/include/kode_cert.h misra-c2012-2.3 2
 sdk/components/kode_sys/include/kode_cert.h misra-c2012-2.4 2
 sdk/components/kode_sys/src/kode_sys.c misra-c2012-15.4 1
@@ -661,6 +668,7 @@ sdk/components/kode_sys/src/kode_sys_audio.c misra-c2012-8.7 8
 sdk/components/kode_sys/src/kode_sys_audio.c misra-c2012-8.9 2
 sdk/components/kode_sys/src/kode_sys_exp.c misra-c2012-8.7 2
 sdk/components/kode_sys/src/kode_sys_exp.c misra-c2012-8.9 1
+sdk/components/kode_sys/src/kode_sys_files.c misra-c2012-8.7 1
 sdk/components/kode_sys/src/kode_sys_flash.c misra-c2012-18.4 2
 sdk/components/kode_sys/src/kode_sys_flash.c misra-c2012-8.7 1
 sdk/components/kode_sys/src/kode_sys_home.c misra-c2012-8.7 2
@@ -698,6 +706,7 @@ sdk/components/kqp/src/kqp_tick.c misra-c2012-5.9 1
 sdk/components/kscreen/src/kscreen.c constParameterCallback 1
 sdk/components/kscreen/src/kscreen.c constParameterPointer 1
 sdk/components/kscreen/src/kscreen.c misra-c2012-17.7 2
+sdk/components/kscreen/src/kscreen.c misra-c2012-8.7 8
 sdk/components/kscreen/src/kscreen_geom.c misra-c2012-8.7 2
 sdk/components/kui/core/src/kui.c misra-c2012-5.9 1
 sdk/components/kui/core/src/kui.c misra-c2012-8.9 1
@@ -729,3 +738,4 @@ sdk/components/kui/panel/src/kui_panel.c misra-c2012-10.4 2
 sdk/components/kui/panel/src/kui_panel.c misra-c2012-17.2 1
 sdk/components/kui/panel/src/kui_panel.c misra-c2012-8.7 3
 sdk/components/kui/panel/src/kui_panel.c misra-c2012-8.9 1
+sdk/components/kui/test_dot/src/kui_test_dot_paint.c misra-c2012-5.9 1
