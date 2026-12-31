@@ -295,7 +295,8 @@ typedef enum {
     GUI_SHEET_FORGET,     /* "Forget <network>?" and "Forget all devices?" */
     GUI_SHEET_FAULT,      /* "kodeOS restarted": the fault notice */
     GUI_SHEET_EVICT,      /* "Remove Chess?": an install takes an app with no copy */
-    GUI_SHEET_CARD_FULL   /* "microSD card is full" */
+    GUI_SHEET_CARD_FULL,  /* "microSD card is full" */
+    GUI_SHEET_WENT_BACK   /* a kodeOS that did not start */
 } GuiSheet;
 
 /**
@@ -315,9 +316,10 @@ static const char *gui_sheet_kind_name(GuiSheet kind)
         "none", "wifi", "ble", "screen", "bat", "about", "more", "time",
         "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
         "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
-        "reset", "resetting", "update", "forget", "fault", "evict", "cardfull"
+        "reset", "resetting", "update", "forget", "fault", "evict", "cardfull",
+        "wentback"
     };
-    _Static_assert((sizeof(NAMES) / sizeof(NAMES[0])) == ((size_t)GUI_SHEET_CARD_FULL + 1U),
+    _Static_assert((sizeof(NAMES) / sizeof(NAMES[0])) == ((size_t)GUI_SHEET_WENT_BACK + 1U),
                    "one name per GuiSheet, in the enum's order");
     const char *name = "?";
 
@@ -374,6 +376,7 @@ static const GuiSysCard *gui_syscard_of(GuiSheet kind)
         { GUI_SHEET_FAULT,     true  },
         { GUI_SHEET_EVICT,     false },
         { GUI_SHEET_CARD_FULL, true  },
+        { GUI_SHEET_WENT_BACK, true  },
     };
     const GuiSysCard *found = NULL;
 
@@ -939,6 +942,10 @@ enum {
                                      * service; erased once the C5 meets the minimum */
 #define GUI_NVS_KEY_C5_TAKES "c5_takes" /* u8: how many times the C5 took c5_tried; erased
                                      * with it */
+#define GUI_NVS_KEY_OS_ASKED "os_asked" /* str: the kodeOS version last asked for; erased once
+                                     * the boot it caused is judged */
+#define GUI_NVS_KEY_OS_FAILED "os_failed" /* str: the kodeOS version that did not start: no boot
+                                     * offers it */
 /* The two interface settings - haptic_ui and usb_awake - are bytes in the same namespace, and their keys are spelt in
  * kgui_prefs.h. */
 
@@ -1422,6 +1429,8 @@ typedef enum {
 #define GUI_EVICT_TITLE_MANY   "Remove %u apps?"            /**< ...and before it takes several. */
 #define GUI_EVICT_LINE         "There's no copy on the microSD card." /**< What is lost. */
 #define GUI_EVICT_ACT          "Remove"     /**< Its right pill. */
+#define GUI_RESTART_MS         20000U   /**< A write that ends in a restart: how long, once whole, the restart is waited for. */
+#define GUI_TOLD_MS            1000U    /**< A failure this soon after AO_AppMgr's refusal is the same one. */
 #define GUI_RADIO_NAME         "Wi-Fi & Bluetooth"          /**< What a person calls the radio chip: its row of About and its updates. */
 #define GUI_SYS_DETAIL_MAX     160U  /**< Room for the lines under a system screen's second line. */
 /** How far a title with no subtitle moves down to stay centred on the disc:
@@ -2226,6 +2235,11 @@ typedef struct {
     bool          rs_answered;              /**< AO_Boot said the reset did not happen: the wait card says why. */
     bool          upd_card;                 /**< The update card is about the kodeOS image on the SD card (gui_os_card_image()), not a release from the service. */
     bool          upd_user;                 /**< The update card was asked for from About, not offered at boot. */
+    bool          upd_back;                 /**< The update card waits for what it asked for, Wi-Fi or the charge, to rise again. */
+    GuiAsk        os_from;                  /**< Where the last kodeOS asked for here comes from; GUI_ASK_NONE when the write is another's. */
+    bool          c5_ours;                  /**< The radio's update that failed is the one this AO asked for: Retry asks again. */
+    bool          back_due;                 /**< An update went back, and its card has not risen yet. */
+    char          back_ver[KGUI_OSREL_VERSION_MAX]; /**< The version that did not start. */
     bool          forget_ble;               /**< The forget question is about every paired device, not a network. */
     char          forget_name[GUI_SSID_BYTES]; /**< The network the forget question names. */
     bool          os_named;                 /**< gui_os_install() named the kodeOS write on the glass: write_name is its title. */
@@ -2372,6 +2386,8 @@ typedef struct {
         bool foreign;   /**< The file's image is another chip's. */
         bool told;      /**< The refusal's card is up already: the failure
                           *   that comes after it is the same one. */
+        uint32_t told_ms;                 /**< When it was. */
+        uint32_t leave_ms;                /**< Written whole, it waits for the restart until then; 0 for none. */
         kgui_wcard_pace_t pace;           /**< When its share moved last. */
         char moved[KGUI_WCARD_NAME_MAX];  /**< The app that made room for it; "" for none. */
     } wr;                /**< What is known of the write on the glass, for its
@@ -3952,6 +3968,13 @@ static void gui_failure_fill(Gui * const me);
 static bool gui_failure_retries(Gui const * const me);
 static void gui_app_called(Gui const * const me, const char *project, char *out, size_t cap);
 static bool gui_card_full_tick(Gui * const me);
+static void gui_back_fill(Gui * const me);
+static kgui_wcard_what_t gui_wcard_what(Gui const * const me);
+static kgui_osrel_card_t gui_update_card(Gui const * const me);
+static bool gui_back_tick(Gui * const me);
+static void gui_restart_wait(Gui * const me);
+static void gui_wifi_from_card(Gui * const me);
+static void gui_os_forget_asked(void);
 static void gui_card_full_fill(Gui * const me);
 static void gui_evict_fill(Gui * const me);
 static void gui_run_ask(Gui * const me, const char *name);
@@ -14487,12 +14510,15 @@ static void gui_ask_told(Gui * const me, uint8_t verdict)
     }
     else
     {
-        KLOG_W(TAG, "AO_AppMgr did not take '%s' (%u)", me->last_launch.name, (unsigned)verdict);
+        bool const run = me->open_hold;
+
+        KLOG_W(TAG, "AO_AppMgr did not take the request (%u)", (unsigned)verdict);
         me->wr.busy  = ((uint8_t)APP_REQ_BUSY == verdict);
         me->fail_why = (uint8_t)KFAIL_WRITE;
         gui_show_fail(me);
         /* A write refused as it opens is failed as well, right after. */
-        me->wr.told = !me->last_launch.run;
+        me->wr.told    = !run;
+        me->wr.told_ms = khal_time_ms();
     }
 }
 
@@ -16168,7 +16194,82 @@ static void gui_show_write(Gui * const me, const AppProgressEvt *p)
                                p->file);
     }
     gui_write_face_report(me, p);
+    if ( ((uint8_t)KWRITE_OS == p->what) && ((uint8_t)KGUI_RING_FULL_PCT <= p->percent) )
+    {
+        /* Nothing announces the end of a kodeOS but the restart. */
+        gui_restart_wait(me);
+    }
     gui_write_card_show(me);
+}
+
+/**
+ * @brief A write that ends in a restart is whole: the edge closes to `ok`,
+ *        and the card stays for the restart.
+ *
+ * Bounded (gui_restart_tick()): a restart that does not come leaves nothing
+ * else to end the card.
+ *
+ * @param me The AO.
+ */
+static void gui_restart_wait(Gui * const me)
+{
+    if ( 0U == me->wr.leave_ms )
+    {
+        me->wr.leave_ms = (khal_time_ms() + GUI_RESTART_MS) | 1U;   /* 0 is none */
+        me->wr.opened   = true;
+        me->wr.stalled  = false;
+        me->write_pct   = (uint8_t)KGUI_RING_FULL_PCT;
+        if ( GUI_SHEET_OPENING == me->sheet )
+        {
+            kgui_ring_done(&me->glass, khal_time_ms());
+            gui_opening_progress(me);
+        }
+    }
+}
+
+/**
+ * @brief The restart a whole write waits for does not come.
+ *
+ * kodeOS keeps running the version it had, and the card says so. The radio
+ * was written: its card goes.
+ *
+ * @param me The AO.
+ */
+static void gui_restart_lost(Gui * const me)
+{
+    me->wr.leave_ms = 0U;
+    me->wr.opened   = false;
+    me->wr.net      = false;    /* it came whole: no connection is missing */
+    if ( (uint8_t)KWRITE_OS == me->write_what )
+    {
+        KLOG_W(TAG, "update: kodeOS was written and the board did not restart into it");
+        me->fail_why = (uint8_t)KFAIL_WRITE;
+        gui_show_fail(me);
+    }
+    else if ( GUI_SHEET_OPENING == me->sheet )
+    {
+        me->writing      = false;
+        me->write_pct    = 0U;
+        me->sheet_locked = false;
+        gui_sheet_close(me);
+    }
+    else
+    {
+        /* Its card has gone already. */
+    }
+}
+
+/**
+ * @brief The tick's share of a restart that is waited for.
+ *
+ * @param me The AO.
+ */
+static void gui_restart_tick(Gui * const me)
+{
+    if ( (0U != me->wr.leave_ms) && gui_deadline_due(me->wr.leave_ms, GUI_RESTART_MS) )
+    {
+        gui_restart_lost(me);
+    }
 }
 
 /**
@@ -16207,7 +16308,18 @@ static void gui_show_fail(Gui * const me)
                       || me->closing || (GUI_ASK_NONE != me->ask) || kgui_launch_active();
 
     /* A request still held for its card is not sent after its failure. */
-    me->ask = GUI_ASK_NONE;
+    me->ask         = GUI_ASK_NONE;
+    me->wr.leave_ms = 0U;
+    me->wr.opened   = false;
+    if ( !me->os_named )
+    {
+        me->os_from = GUI_ASK_NONE;
+    }
+    else
+    {
+        /* The board stays on the version it runs. */
+        gui_os_forget_asked();
+    }
     if ( !ours && !me->os_named )
     {
         me->last_launch.name[0] = '\0';
@@ -16356,17 +16468,21 @@ static void gui_write_send(Gui * const me)
         }
         case GUI_ASK_OS: {
             /* The card's kodeOS gui_os_install() chose, by its file's name. */
-            appmgr_image_request((uint8_t)KFW_SRC_SD, me->ask_name,
-                                 (uint8_t)KFW_TARGET_OS, false);
+            if ( !appmgr_image_ask((uint8_t)KFW_SRC_SD, me->ask_name,
+                                   (uint8_t)KFW_TARGET_OS, false, &me->super) )
+            {
+                gui_ask_told(me, (uint8_t)APP_REQ_BUSY);
+            }
             break;
         }
         case GUI_ASK_OS_NET: {
             /* The link the service named: AO_AppMgr streams it into the
              * inactive slot as `install src="https://..." dst=os` does. */
-            if ( NULL != me->os )
+            if ( (NULL == me->os)
+                 || !appmgr_image_ask((uint8_t)KFW_SRC_HTTP, me->os->rel.url,
+                                      (uint8_t)KFW_TARGET_OS, false, &me->super) )
             {
-                appmgr_image_request((uint8_t)KFW_SRC_HTTP, me->os->rel.url,
-                                     (uint8_t)KFW_TARGET_OS, false);
+                gui_ask_told(me, (uint8_t)APP_REQ_BUSY);
             }
             break;
         }
@@ -18838,7 +18954,8 @@ static const char *gui_input_event(QEvt const * const e)
             uint8_t const kind = Q_EVT_CAST(SheetOpenEvt)->kind;
 
             if ( ((uint8_t)GUI_SHEET_UPDATE != kind) && ((uint8_t)GUI_SHEET_FAULT != kind)
-                 && ((uint8_t)GUI_SHEET_CARD_FULL != kind) )
+                 && ((uint8_t)GUI_SHEET_CARD_FULL != kind)
+                 && ((uint8_t)GUI_SHEET_WENT_BACK != kind) )
             {
                 word = "a sheet";
             }
@@ -21218,6 +21335,31 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
                 gui_sheet_close(me);
                 break;
             }
+            if ( KGUI_WCARD_RADIO == gui_wcard_what(me) )
+            {
+                /* It starts by itself once the card has left (gui_c5_tick()). */
+                KLOG_I(TAG, "radio: the update is asked for again");
+                me->c5_ours   = false;
+                me->c5_starts = 0U;
+                me->c5_stage  = (uint8_t)KGUI_C5UP_DUE;
+                gui_sheet_close(me);
+                break;
+            }
+            if ( KGUI_WCARD_OS == gui_wcard_what(me) )
+            {
+                me->upd_card = (GUI_ASK_OS == me->os_from);
+                me->upd_user = true;
+                if ( KGUI_OSREL_CARD_READY == gui_update_card(me) )
+                {
+                    gui_update_act(me);
+                }
+                else
+                {
+                    /* The question says what is missing now. */
+                    gui_sheet_open_kind(me, GUI_SHEET_UPDATE);
+                }
+                break;
+            }
             /* Either way it is an app that runs, the kind of both of the
              * launcher's launches: the failure it answers can be another
              * write's, and then the kind on the card is that write's. */
@@ -23226,7 +23368,7 @@ static bool gui_sheet_framed(GuiSheet kind)
            || (GUI_SHEET_RESET == kind) || (GUI_SHEET_RESETTING == kind)
            || (GUI_SHEET_UPDATE == kind) || (GUI_SHEET_FORGET == kind)
            || (GUI_SHEET_FAULT == kind) || (GUI_SHEET_EVICT == kind)
-           || (GUI_SHEET_CARD_FULL == kind);
+           || (GUI_SHEET_CARD_FULL == kind) || (GUI_SHEET_WENT_BACK == kind);
 }
 
 /**
@@ -23702,8 +23844,22 @@ static kgui_wfail_t gui_wfail_now(Gui const * const me)
  */
 static bool gui_failure_retries(Gui const * const me)
 {
-    return ('\0' != me->last_launch.name[0]) && (KGUI_WCARD_APP == gui_wcard_what(me))
-           && kgui_wfail_repeats(KGUI_WCARD_APP, gui_wfail_now(me));
+    kgui_wcard_what_t const what = gui_wcard_what(me);
+    bool                    ours = ('\0' != me->last_launch.name[0]);
+
+    if ( KGUI_WCARD_OS == what )
+    {
+        ours = (GUI_ASK_NONE != me->os_from);
+    }
+    else if ( KGUI_WCARD_RADIO == what )
+    {
+        ours = me->c5_ours;
+    }
+    else
+    {
+        /* An app: what this launcher asked for has a name. */
+    }
+    return ours && kgui_wfail_repeats(what, gui_wfail_now(me));
 }
 
 /**
@@ -23940,6 +24096,11 @@ static void gui_sheet_fill(Gui * const me)
             gui_evict_fill(me);
             break;
         }
+        case GUI_SHEET_WENT_BACK: {
+            /* THE UPDATE THAT DID NOT START (gui_back_fill()). */
+            gui_back_fill(me);
+            break;
+        }
         case GUI_SHEET_CARD_FULL: {
             /* THE microSD CARD HAS NO ROOM (gui_card_full_fill()). */
             gui_card_full_fill(me);
@@ -24143,6 +24304,7 @@ static bool gui_sheet_row_acts(Gui const * const me, uint16_t tag)
         }
         case GUI_SHEET_ABOUT: {
             acts = ((uint16_t)GUI_TAG_ABOUT_UPDATE == tag)
+                   || ((uint16_t)GUI_TAG_ABOUT_RADIO == tag)
                    || ((uint16_t)GUI_TAG_ABOUT_RESET == tag)
                    || ((uint16_t)GUI_TAG_ABOUT_TECH == tag);
             break;
@@ -27317,6 +27479,11 @@ static void gui_os_install(Gui * const me, GuiAsk from)
     char        version[KGUI_OSREL_VERSION_MAX];
     const char *file = "";
 
+    gui_write_reset(me);
+    me->wr.waiting = true;
+    me->wr.net     = (GUI_ASK_OS_NET == from);
+    me->os_from    = from;
+    me->upd_back   = false;
     me->write_what = (uint8_t)KWRITE_OS;
     me->write_pct  = 0U;
     me->run_after  = false;
@@ -27339,8 +27506,135 @@ static void gui_os_install(Gui * const me, GuiAsk from)
     }
     kgui_osrel_card_title(version, me->write_name, sizeof(me->write_name));
     me->os_named = true;
+    /* Kept across the restart, which is judged by it (gui_os_settled()). */
+    if ( ('\0' != version[0])
+         && (khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_OS_ASKED, version) != KODE_OK) )
+    {
+        KLOG_W(TAG, "update: the version asked for could not be kept");
+    }
     gui_write_ask(me, from, file);
     gui_sheet_open_kind(me, GUI_SHEET_OPENING);
+}
+
+/**
+ * @brief Read one of the versions kept about updates.
+ *
+ * @param key  GUI_NVS_KEY_OS_ASKED or GUI_NVS_KEY_OS_FAILED.
+ * @param out  Receives it; "" when none is kept.
+ * @param size Its size, KGUI_OSREL_VERSION_MAX.
+ */
+static void gui_os_kept(const char *key, char *out, size_t size)
+{
+    if ( khal_nvs_get_str(GUI_NVS_NAMESPACE, key, out, size) != KODE_OK )
+    {
+        out[0] = '\0';
+    }
+}
+
+/**
+ * @brief The kodeOS asked for is not coming, or its boot is judged.
+ */
+static void gui_os_forget_asked(void)
+{
+    char asked[KGUI_OSREL_VERSION_MAX];
+
+    gui_os_kept(GUI_NVS_KEY_OS_ASKED, asked, sizeof(asked));
+    if ( ('\0' != asked[0])
+         && (khal_nvs_erase(GUI_NVS_NAMESPACE, GUI_NVS_KEY_OS_ASKED) != KODE_OK) )
+    {
+        KLOG_W(TAG, "update: the version asked for could not be forgotten");
+    }
+}
+
+/**
+ * @brief The kodeOS that runs has stayed up its first minute: what became of
+ *        the update that was asked for.
+ *
+ * One that started and went back is said once (gui_back_tick()), and no boot
+ * offers it again.
+ *
+ * @param me    The AO.
+ * @param other A kboot_other_t: what became of the slot that does not run.
+ */
+static void gui_os_settled(Gui * const me, uint8_t other)
+{
+    char             asked[KGUI_OSREL_VERSION_MAX];
+    kdrv_slot_desc_t self;
+    const char      *running = "";
+
+    if ( kdrv_running_desc(&self) == KODE_OK )
+    {
+        running = self.version;
+    }
+    gui_os_kept(GUI_NVS_KEY_OS_ASKED, asked, sizeof(asked));
+    if ( me->os_named )
+    {
+        /* Another update is on its way: the version kept is its own. */
+    }
+    else if ( kgui_osrel_went_back(asked, running, (uint8_t)KBOOT_OTHER_NEVER_RAN != other) )
+    {
+        KLOG_W(TAG, "update: kodeOS %s did not start; this is %s", asked, running);
+        (void)snprintf(me->back_ver, sizeof(me->back_ver), "%s", asked);
+        me->back_due = true;
+        if ( khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_OS_FAILED, asked) != KODE_OK )
+        {
+            KLOG_W(TAG, "update: the version that did not start could not be kept");
+        }
+        gui_os_forget_asked();
+    }
+    else
+    {
+        gui_os_forget_asked();
+    }
+}
+
+/**
+ * @brief The tick's share: an update that went back is told once nothing
+ *        holds the glass.
+ *
+ * @param me The AO.
+ * @return true when the card was asked for on this tick.
+ */
+static bool gui_back_tick(Gui * const me)
+{
+    bool asked = false;
+
+    if ( me->back_due )
+    {
+        kgui_osrel_glass_t const g = gui_update_glass(me);
+
+        if ( kgui_osrel_glass_free(&g) )
+        {
+            gui_sheet_open_kind(me, GUI_SHEET_WENT_BACK);
+            asked = true;
+        }
+    }
+    return asked;
+}
+
+/**
+ * @brief Write the card of an update that did not start.
+ *
+ * @param me The AO.
+ */
+static void gui_back_fill(Gui * const me)
+{
+    char             title[KGUI_OSREL_TEXT_MAX];
+    char             line[KGUI_OSREL_TEXT_MAX];
+    char             version[KGUI_OSREL_VERSION_MAX];
+    kdrv_slot_desc_t self;
+
+    me->back_due     = false;
+    me->sheet_locked = false;
+    version[0]       = '\0';
+    if ( kdrv_running_desc(&self) == KODE_OK )
+    {
+        kgui_dtext_version(self.version, version, sizeof(version));
+    }
+    (void)snprintf(title, sizeof(title), KGUI_OSREL_BACK_TITLE, me->back_ver);
+    (void)snprintf(line, sizeof(line), KGUI_OSREL_BACK_LINE, version);
+    gui_frame_begin(me);
+    gui_tell_card(me, title, line);
 }
 
 /* ---- The card at boot ------------------------------------------------------------ */
@@ -27411,13 +27705,16 @@ static kgui_osrel_glass_t gui_update_glass(Gui const * const me)
 /**
  * @brief Whether the card at boot may rise now.
  * @param me The AO.
- * @return true for a due offer on a free glass.
+ * @return true for a due offer that can be installed, on a free glass.
  */
 static bool gui_update_may_rise(Gui const * const me)
 {
-    kgui_osrel_glass_t const g = gui_update_glass(me);
+    kgui_osrel_glass_t const g    = gui_update_glass(me);
+    kgui_osrel_card_t const  card = kgui_osrel_card(me->wifi_linked,
+                                                    kgui_osrel_power_ok(me->soc, me->vbus));
 
-    return kgui_osrel_offer_may_rise((kgui_osrel_offer_t)me->os_offer, &g);
+    return (KGUI_OSREL_CARD_READY == card)
+           && kgui_osrel_offer_may_rise((kgui_osrel_offer_t)me->os_offer, &g);
 }
 
 /**
@@ -27431,9 +27728,22 @@ static bool gui_update_may_rise(Gui const * const me)
 static void gui_update_follow(Gui * const me)
 {
     kgui_osrel_offer_t const was = (kgui_osrel_offer_t)me->os_offer;
-    kgui_osrel_offer_t const now = kgui_osrel_offer_follow(was, (kgui_osrel_check_t)me->os_check,
+    kgui_osrel_offer_t       now = kgui_osrel_offer_follow(was, (kgui_osrel_check_t)me->os_check,
                                                            me->os_asks);
 
+    if ( (KGUI_OSREL_OFFER_DUE == now) && (KGUI_OSREL_OFFER_DUE != was) )
+    {
+        char asked[KGUI_OSREL_VERSION_MAX];
+        char failed[KGUI_OSREL_VERSION_MAX];
+
+        gui_os_kept(GUI_NVS_KEY_OS_ASKED, asked, sizeof(asked));
+        gui_os_kept(GUI_NVS_KEY_OS_FAILED, failed, sizeof(failed));
+        if ( kgui_osrel_offer_spent(gui_os_version(me), asked, failed) )
+        {
+            /* It did not start here: only About offers it. */
+            now = KGUI_OSREL_OFFER_NONE;
+        }
+    }
     me->os_offer = (uint8_t)now;
     if ( (KGUI_OSREL_OFFER_DUE == now) && (KGUI_OSREL_OFFER_DUE != was)
         && (!gui_update_may_rise(me)) )
@@ -27946,6 +28256,7 @@ static void gui_c5_progress(Gui * const me, AppProgressEvt const * const p)
  */
 static void gui_c5_end(Gui * const me, bool done)
 {
+    me->c5_ours = false;
     if ( ((uint8_t)KGUI_C5UP_STARTED != me->c5_stage) || (!me->c5_reported)
          || ((uint8_t)KWRITE_C5 != me->write_what) || (NULL == me->c5) )
     {
@@ -27979,6 +28290,7 @@ static void gui_c5_end(Gui * const me, bool done)
     }
     else
     {
+        me->c5_ours  = true;
         me->c5_stage = (uint8_t)KGUI_C5UP_NONE;
         KLOG_N(TAG, "radio: the update failed; the C5 keeps its firmware, and the next "
                     "boot asks again");
@@ -28798,6 +29110,43 @@ static bool gui_sheet_unasked(Gui const * const me)
 }
 
 /**
+ * @brief The tick's share: the update card that asked for Wi-Fi or for the
+ *        charge rises again once it has it.
+ *
+ * On a free glass, or over the Wi-Fi page its Join opened.
+ *
+ * @param me The AO.
+ * @return true when the card was asked for on this tick.
+ */
+static bool gui_update_back_tick(Gui * const me)
+{
+    bool asked = false;
+
+    if ( me->upd_back && (KGUI_OSREL_CARD_READY == gui_update_card(me)) )
+    {
+        kgui_osrel_glass_t g    = gui_update_glass(me);
+        bool               page = false;
+
+#if CONFIG_KODEOS_WIFI
+        page = (GUI_SHEET_WIFI == me->sheet) && gui_card_at_rest(me) && !gui_card_busy(me);
+#endif
+        if ( page )
+        {
+            /* The page stays under the card. */
+            g.card = false;
+        }
+        if ( kgui_osrel_glass_free(&g) )
+        {
+            me->upd_back = false;
+            me->upd_user = true;
+            gui_sheet_open_kind(me, GUI_SHEET_UPDATE);
+            asked = true;
+        }
+    }
+    return asked;
+}
+
+/**
  * @brief The tick's share: the card at boot rises once the glass is free.
  *
  * Posted (gui_sheet_open_kind()), and asked again where the open is answered
@@ -28816,7 +29165,8 @@ static void gui_update_tick(Gui * const me)
 #endif
     /* The greeting holds the cards until its line is through. */
     kgui_welcome_notice(&me->welcome, gui_face_notice_owed(me));
-    if ( !gui_fault_tick(me) && !gui_card_full_tick(me) )
+    if ( !gui_fault_tick(me) && !gui_back_tick(me) && !gui_card_full_tick(me)
+         && !gui_update_back_tick(me) )
     {
         gui_c5_tick(me);
         if ( ((uint8_t)KGUI_OSREL_OFFER_DUE == me->os_offer) && gui_update_may_rise(me) )
@@ -28863,14 +29213,12 @@ static kgui_osrel_card_t gui_update_card(Gui const * const me)
 }
 
 /**
- * @brief Write the update card: kodeOS and the version, what is the matter,
- *        and the pair Later and Update.
+ * @brief Write the update card: the question with Later and Update; with no
+ *        network, Join in its place; under the charge it needs, that and OK.
  *
  * The version is the release the service named, or the one the card's
- * image says (gui_os_card_image()). On the system screen's frame. Update is the yellow pill while it can
- * install, and the same pill at the muted opacity, with the reason in the
- * body, while there is no network or not the charge (rule 6). Writing the
- * card spends the boot's offer: it comes back at the next boot.
+ * image says (gui_os_card_image()). Writing the card spends the boot's
+ * offer: it comes back at the next boot.
  *
  * @param me The AO.
  */
@@ -28905,19 +29253,63 @@ static void gui_update_fill(Gui * const me)
             kgui_dtext_version(img->version, version, sizeof(version));
         }
     }
-    kgui_osrel_card_title(version, title, sizeof(title));
+    kgui_osrel_ask_title(card, version, title, sizeof(title));
     kgui_osrel_card_body(card, body, sizeof(body));
+    /* However the battery's card is left, it comes back with the charge. */
+    me->upd_back = (KGUI_OSREL_CARD_CHARGE == card);
     gui_frame_begin(me);
-    kgui_sys_ask(&me->sys, KGUI_SYS_ASK_Y, KGUI_SYS_ROOM_NONE, title, body);
-    gui_sheet_pair(me, KGUI_OSREL_CARD_LATER, GUI_ACT_NEUTRAL, KGUI_OSREL_CARD_BUTTON,
-                   GUI_ACT_PRIMARY, KGUI_OSREL_CARD_READY != card);
+    if ( KGUI_OSREL_CARD_CHARGE == card )
+    {
+        gui_tell_card(me, title, body);
+    }
+    else if ( KGUI_OSREL_CARD_OFFLINE == card )
+    {
+        gui_ask_card(me, title, body, KGUI_OSREL_CARD_LATER, KGUI_OSREL_CARD_JOIN, GUI_ACT_PRIMARY);
+    }
+    else
+    {
+        gui_ask_card(me, title, body, KGUI_OSREL_CARD_LATER, KGUI_OSREL_CARD_BUTTON,
+                     GUI_ACT_PRIMARY);
+    }
 }
 
 /**
- * @brief Update, on the update card: the install of what the card names.
+ * @brief The microSD card changed: an update card about an image that is
+ *        there no more closes.
  *
- * Dimmed, it installs nothing, buzzes as a refusal does and the log says why;
- * the card stays. Yellow, it clicks as every answer button does.
+ * @param me The AO.
+ */
+static void gui_update_gone(Gui * const me)
+{
+    if ( (GUI_SHEET_UPDATE == me->sheet) && me->upd_card && !me->sd_mounted )
+    {
+        KLOG_N(TAG, "update: the card with the new kodeOS is out; its question closes");
+        gui_sheet_close(me);
+    }
+}
+
+/**
+ * @brief Open the Wi-Fi page from a card or a page that needs a network.
+ *
+ * As the face's pill opens its page, over whatever is on the glass; closed,
+ * it goes back as the one More opens does.
+ *
+ * @param me The AO.
+ */
+static void gui_wifi_from_card(Gui * const me)
+{
+#if CONFIG_KODEOS_WIFI
+    me->radio_from_more = true;
+    me->prompt_open     = true;
+    gui_sheet_open_kind(me, GUI_SHEET_WIFI);
+#else
+    (void)me;
+#endif
+}
+
+/**
+ * @brief The update card's answer: the install of what the card names, the
+ *        Wi-Fi page, or OK.
  *
  * @param me The AO.
  */
@@ -28927,14 +29319,23 @@ static void gui_update_act(Gui * const me)
 
     if ( KGUI_OSREL_CARD_OFFLINE == card )
     {
-        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-        KLOG_N(TAG, "update: no Wi-Fi address; Update waits");
+        KLOG_N(TAG, "update: no Wi-Fi address; Join opens Wi-Fi");
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        me->upd_back = true;
+        gui_wifi_from_card(me);
     }
     else if ( KGUI_OSREL_CARD_CHARGE == card )
     {
-        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-        KLOG_N(TAG, "update: %u %% and no cable, under %u %%; Update waits",
+        KLOG_N(TAG, "update: %u %% and no cable, under %u %%; it comes back with the charge",
                (unsigned)me->soc, (unsigned)KGUI_OSREL_MIN_PCT);
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        gui_sheet_close(me);
+    }
+    else if ( me->upd_card && (NULL == gui_os_card_image(me)) )
+    {
+        /* The image left with nobody saying so: there is nothing to install. */
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        gui_sheet_close(me);
     }
     else if ( me->upd_card )
     {
@@ -29655,7 +30056,15 @@ static void gui_about_fill(Gui * const me)
     /* The radio's row is technical; the card stays, the part a person uses.
      * A C5 too old for this firmware is everyone's business: the row shows
      * then, and says so. */
-    if ( me->c5_old )
+    kgui_pagerow_kind_t radio = KGUI_PAGEROW_READ;
+
+    if ( me->c5_old && !me->wifi_linked )
+    {
+        /* Its update comes by itself once there is a network. */
+        (void)snprintf(line, sizeof(line), "Join Wi-Fi first");
+        radio = KGUI_PAGEROW_OPEN;
+    }
+    else if ( me->c5_old )
     {
         (void)snprintf(line, sizeof(line), "Update needed");
     }
@@ -29673,8 +30082,13 @@ static void gui_about_fill(Gui * const me)
     }
     if ( me->about_tech || me->c5_old )
     {
-        (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_RADIO, GUI_RADIO_NAME, line,
-                           &kui_glyph_radio, KGUI_PAGEROW_READ, false);
+        lv_obj_t * const row = gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_RADIO, GUI_RADIO_NAME, line,
+                                            &kui_glyph_radio, radio, false);
+
+        if ( KGUI_PAGEROW_OPEN == radio )
+        {
+            kgui_pagerow_long_name(row);
+        }
     }
 
     if ( !me->sd_known )
@@ -29749,19 +30163,49 @@ static void gui_about_fill(Gui * const me)
      * is worth more than a row that only refuses (rule 6). */
     {
         char                   words[KGUI_OSREL_TEXT_MAX];
+        char                   version[KGUI_OSREL_VERSION_MAX];
         kgui_osrel_row_t const row  = gui_os_row(me);
         GuiActRole             role = GUI_ACT_SECONDARY;
 
         /* The card's image, or the release the update service named, or why
          * there is neither (kgui_osrel_row()). */
-        kgui_osrel_row_text(row, gui_os_version(me), words, sizeof(words));
+        if ( KGUI_OSREL_ROW_CARD == row )
+        {
+            GuiEntry const * const img = gui_os_card_image(me);
+
+            version[0] = '\0';
+            if ( NULL != img )
+            {
+                kgui_dtext_version(img->version, version, sizeof(version));
+            }
+        }
+        else
+        {
+            kgui_dtext_version(gui_os_version(me), version, sizeof(version));
+        }
+        kgui_osrel_row_text(row, version, words, sizeof(words));
         if ( kgui_osrel_row_installs(row) )
         {
             /* The card's one yellow pill, and only while it can act. */
             role = GUI_ACT_PRIMARY;
         }
-        (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Software update", words,
-                              role);
+        if ( KGUI_OSREL_ROW_OFFLINE == row )
+        {
+            /* It opens Wi-Fi: a row with its arrow, and no action yet. */
+            lv_obj_t * const door = gui_sheet_row_plain(me, "Software update", words,
+                                                        KUI_COLOR_SURFACE);
+
+            if ( NULL != door )
+            {
+                me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_UPDATE;
+                kgui_pagerow_set(door, KGUI_PAGEROW_OPEN, false);
+            }
+        }
+        else
+        {
+            (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Software update", words,
+                                  role);
+        }
     }
 
     /* The factory reset, under Update and red like Delete: it only opens the
@@ -29796,12 +30240,23 @@ static void gui_about_act(Gui * const me, uint16_t tag)
         gui_sheet_open_kind(me, GUI_SHEET_RESET);
         return;
     }
+    if ( (uint16_t)GUI_TAG_ABOUT_RADIO == tag )
+    {
+        /* Pressable only while its update waits for a network. */
+        gui_wifi_from_card(me);
+        return;
+    }
     if ( (uint16_t)GUI_TAG_ABOUT_UPDATE != tag )
     {
         return;     /* every other row on this page is a reading */
     }
     kgui_osrel_row_t const row = gui_os_row(me);
 
+    if ( KGUI_OSREL_ROW_OFFLINE == row )
+    {
+        gui_wifi_from_card(me);
+        return;
+    }
     if ( kgui_osrel_row_asks(row) )
     {
         /* Nothing to install: the press asks the service again. */
@@ -30106,9 +30561,9 @@ static bool gui_sheet_open_taken(Gui * const me, QEvt const * const e,
     bool                       prompted = false;
 
     if ( (GUI_SHEET_UPDATE != kind) && (GUI_SHEET_FAULT != kind)
-         && (GUI_SHEET_CARD_FULL != kind) )
+         && (GUI_SHEET_CARD_FULL != kind) && (GUI_SHEET_WENT_BACK != kind) )
     {
-        /* The card at boot, the fault notice and a full card answer no pill: the page the
+        /* The cards that rise by themselves answer no pill: the page the
          * pill asked for is still on its way, and the card waits for it
          * (gui_update_glass()). */
         prompted        = me->prompt_open;
@@ -30123,7 +30578,8 @@ static bool gui_sheet_open_taken(Gui * const me, QEvt const * const e,
         KLOG_D(TAG, "sheet refused: %s, the glass is not free",
                gui_sheet_kind_name(kind));
     }
-    else if ( ((GUI_SHEET_FAULT == kind) || (GUI_SHEET_CARD_FULL == kind))
+    else if ( ((GUI_SHEET_FAULT == kind) || (GUI_SHEET_CARD_FULL == kind)
+               || (GUI_SHEET_WENT_BACK == kind))
               && (!gui_fault_glass_free(me)) )
     {
         KLOG_D(TAG, "sheet refused: %s, the glass is not free",
@@ -38206,6 +38662,8 @@ static QState Gui_initial(Gui * const me, void const * const par)
     QActive_subscribe(&me->super, APP_FLASH_FAIL_SIG);
     QActive_subscribe(&me->super, APP_CARD_FULL_SIG);
     QActive_subscribe(&me->super, APP_EVICTED_SIG);
+    QActive_subscribe(&me->super, BOOT_STABLE_SIG);
+    QActive_subscribe(&me->super, BOOT_OS_SWITCH_FAIL_SIG);
     QActive_subscribe(&me->super, APP_ERASE_DONE_SIG);
 #if CONFIG_KODE_TEST_DOT
     /* AO_TestDot's screens and patterns: the E5 test takes the glass. */
@@ -38736,6 +39194,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             gui_remove_tick(me);
             gui_launch_tick(me);
             gui_syscard_tick(me);
+            gui_restart_tick(me);
             gui_update_tick(me);
             gui_off_arc_tick(me);
             gui_evict_tick(me);
@@ -39096,6 +39555,20 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             status = Q_HANDLED();
             break;
         }
+        case BOOT_OS_SWITCH_FAIL_SIG: {
+            /* AO_Boot could not point the board at the kodeOS just written. */
+            if ( (0U != me->wr.leave_ms) && ((uint8_t)KWRITE_OS == me->write_what) )
+            {
+                gui_restart_lost(me);
+            }
+            status = Q_HANDLED();
+            break;
+        }
+        case BOOT_STABLE_SIG: {
+            gui_os_settled(me, Q_EVT_CAST(BootStableEvt)->other);
+            status = Q_HANDLED();
+            break;
+        }
         case APP_REQ_RSP_SIG: {
             /* AO_AppMgr's word on the run or the write this AO asked for,
              * posted to it alone. */
@@ -39137,7 +39610,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             {
                 gui_data_lost(me);
             }
-            else if ( me->wr.told )
+            else if ( me->wr.told && (GUI_TOLD_MS > (khal_time_ms() - me->wr.told_ms)) )
             {
                 /* AO_AppMgr's word came first and its card is up. */
                 me->wr.told = false;
@@ -39227,6 +39700,12 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                     gui_sheet_close(me);
                     gui_request_list(me);
                     gui_request_installed(me);
+                }
+                else if ( (GUI_SHEET_OPENING == me->sheet)
+                          && (KGUI_WCARD_RADIO == gui_wcard_what(me)) )
+                {
+                    /* AO_Radio restarts the board: the card stays until then. */
+                    gui_restart_wait(me);
                 }
                 else if ( GUI_SHEET_OPENING == me->sheet )
                 {
@@ -39616,8 +40095,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                      && (kgui_osrel_power_ok(was_soc, was_vbus)
                          != kgui_osrel_power_ok(me->soc, me->vbus)) )
             {
-                /* The card at boot: Update turns yellow or grey with the
-                 * charge and the cable, and its line follows. */
+                /* The update card: what it asks follows the charge and the
+                 * cable. */
                 gui_sheet_refill(me);
             }
             else
@@ -39760,6 +40239,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 me->sd_known   = true;
                 me->sd_mounted = s->mounted;
                 me->sd_card_mb = s->card_mb;
+                gui_update_gone(me);
                 if ( GUI_SHEET_ABOUT == me->sheet )
                 {
                     gui_sheet_refill(me);
@@ -39930,8 +40410,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 gui_c5_ask(me, "Wi-Fi");
                 gui_update_boot_ask(me);
             }
-            /* The card at boot: Update turns grey or yellow with the link,
-             * and its line follows. */
+            /* The update card: what it asks follows the link. */
             if ( (GUI_SHEET_UPDATE == me->sheet) && (was_linked != me->wifi_linked) )
             {
                 gui_sheet_refill(me);

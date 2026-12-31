@@ -166,7 +166,7 @@ bool kgui_osrel_row_asks(kgui_osrel_row_t row);
 /**
  * @brief Write the row's words.
  * @param row     The row's state.
- * @param version The newer version, for the two states that name it; NULL reads as "".
+ * @param version The newer version, for the states that name it; NULL reads as "".
  * @param out     Receives the words and a terminator.
  * @param size    Bytes @p out holds; KGUI_OSREL_TEXT_MAX fits every state.
  */
@@ -175,9 +175,12 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
 /* ---- The card at boot -------------------------------------------------------- */
 
 #define KGUI_OSREL_CARD_WORD    "kodeOS"                 /**< The card's title when the version is not known, and the name the write that follows wears. */
-#define KGUI_OSREL_CARD_READY_BODY "A new version is ready." /**< The card's body when Update can install. */
+#define KGUI_OSREL_CARD_READY_BODY "It restarts when done." /**< The card's body when Update can install. */
 #define KGUI_OSREL_CARD_LATER   "Later"                  /**< Its left pill: the card closes. */
 #define KGUI_OSREL_CARD_BUTTON  "Update"                 /**< Its right pill. */
+#define KGUI_OSREL_CARD_JOIN    "Join"                   /**< Its right pill with no network: it opens Wi-Fi. */
+#define KGUI_OSREL_BACK_TITLE   "Couldn't start\nkodeOS %s" /**< The card of an update that went back: the version that did not start. */
+#define KGUI_OSREL_BACK_LINE    "You're back on %s."     /**< Its line: the version that runs. */
 
 #define KGUI_OSREL_BOOT_ASKS     4U     /**< The most times the boot's question goes out: the first, and again while it never reaches the service. */
 #define KGUI_OSREL_BOOT_AGAIN_MS 5000U  /**< The wait before the boot's question goes out again, in milliseconds. */
@@ -219,8 +222,8 @@ typedef struct {
 /** @brief What the card's button can do now. */
 typedef enum {
     KGUI_OSREL_CARD_READY = 0,  /**< It installs. */
-    KGUI_OSREL_CARD_OFFLINE,    /**< Grey: no network to fetch the release with. */
-    KGUI_OSREL_CARD_CHARGE      /**< Grey: under KGUI_OSREL_MIN_PCT with no cable. */
+    KGUI_OSREL_CARD_OFFLINE,    /**< It opens Wi-Fi: no network to fetch the release with. */
+    KGUI_OSREL_CARD_CHARGE      /**< OK alone: under KGUI_OSREL_MIN_PCT with no cable. */
 } kgui_osrel_card_t;
 
 /**
@@ -282,7 +285,7 @@ bool kgui_osrel_offer_may_rise(kgui_osrel_offer_t offer, const kgui_osrel_glass_
  * @brief What the card's button can do.
  * @param linked Wi-Fi has an address.
  * @param power  kgui_osrel_power_ok() said yes.
- * @return READY, or why it is grey: the network first, as About's row decides.
+ * @return READY, or what is missing: the network first, as About's row decides.
  */
 kgui_osrel_card_t kgui_osrel_card(bool linked, bool power);
 
@@ -293,6 +296,40 @@ kgui_osrel_card_t kgui_osrel_card(bool linked, bool power);
  * @param size    Bytes @p out holds; KGUI_OSREL_TEXT_MAX fits the longest version.
  */
 void kgui_osrel_card_title(const char *version, char *out, size_t size);
+
+/**
+ * @brief Write the question the card asks.
+ * @param card    What the button can do.
+ * @param version The version as it is to be said; NULL or "" asks with none.
+ * @param out     Receives the words and a terminator, two lines when it asks.
+ * @param size    Bytes @p out holds; KGUI_OSREL_TEXT_MAX fits the longest version.
+ */
+void kgui_osrel_ask_title(kgui_osrel_card_t card, const char *version, char *out, size_t size);
+
+/**
+ * @brief Whether an update that was asked for started and went back.
+ *
+ * Asked once kodeOS has stayed up its first minute (BootStableEvt).
+ *
+ * @param asked   The version last asked for; NULL or "" for none.
+ * @param running The version that runs.
+ * @param ran     The other slot was launched and did not stay.
+ * @return true when another version runs, and the one asked for did run.
+ */
+bool kgui_osrel_went_back(const char *asked, const char *running, bool ran);
+
+/**
+ * @brief Whether the boot has no reason to offer a release: it was asked for
+ *        and does not run, or it did not start.
+ *
+ * About offers it all the same.
+ *
+ * @param version The release's version.
+ * @param asked   The version last asked for; NULL or "" for none.
+ * @param failed  The version that did not start; NULL or "" for none.
+ * @return true when @p version is either.
+ */
+bool kgui_osrel_offer_spent(const char *version, const char *asked, const char *failed);
 
 /**
  * @brief Write the card's body: that Update can install, or why it cannot.
