@@ -25211,9 +25211,6 @@ static bool gui_wifi_listed(Gui const * const me, const char *ssid)
 }
 #endif /* CONFIG_KODEOS_WIFI */
 
-#if CONFIG_KODEOS_WIFI || CONFIG_KODEOS_BLE
-#endif
-
 #if CONFIG_KODEOS_WIFI
 /**
  * @brief The Wi-Fi sheet: the switch, then the networks.
