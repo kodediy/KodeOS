@@ -70,6 +70,8 @@
 #include "kgui_folder_art.h" /* the folders' drawings */
 #include "kgui_details.h" /* an app's details and the cards that remove it */
 #include "kgui_dtext.h"    /* the words of the details: size, build date, the line under the name */
+#include "kgui_lvgl.h"     /* a line measured in a font */
+#include "kgui_name.h"     /* an app's name made shorter: its disc's letters, and the cut with dots */
 #include "kgui_icon.h"     /* an app's icon as an object, for the launch */
 #include "khal_keep.h"
 #include "khal_crc32.h"
@@ -843,6 +845,7 @@ _Static_assert(KAPP_ICON_W == KAPP_ICON_H, "an icon is square: one number scales
 #define GUI_WIFI_SAVED_MAX   8U
 #define GUI_SSID_BYTES       33U  /**< A network's name as the rows keep it: the 32 bytes an SSID takes and the terminator. */
 #define GUI_NOTICE_BYTES     48U  /**< A notice about an app: its name, the words after it and the terminator. */
+#define GUI_NOTICE_READY     "%s is ready"  /**< The notice about an app that has just been installed. */
 
 #if CONFIG_KODEOS_WIFI
 /**
@@ -1101,6 +1104,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_WHY_REST_IDLE   "kody_sleep"                     /**< What it says of Rest asked for by the time without input. */
 #define GUI_WHY_REST_WOKEN  "woken and left alone"           /**< What it says of Rest asked for again by a Lock that was woken and nothing touched. */
 #define GUI_HINT_CARD_FULL  "microSD card is full"           /**< What the glass says when an app's copy does not fit the card. */
+#define GUI_HINT_NOT_OFF    "Couldn't turn off"              /**< What the glass says when the board did not switch off. */
 #define GUI_OFF_IDLE        0U                               /**< The face's red arc is not drawn. */
 #define GUI_OFF_FILL        1U                               /**< It fills while the bottom button stays down. */
 #define GUI_OFF_EMPTY       2U                               /**< It empties after the button was let go. */
@@ -2762,6 +2766,8 @@ typedef struct {
     bool         plug_owed;         /**< The cable's notice waits for a reading that knows. */
     uint8_t      visit_kind;        /**< A notice that waits for the face (GuiVisit). */
     char         visit[48];         /**< Its text. */
+    char         visit_app[KODE_APP_PROJECT_MAX]; /**< The app just installed that it names, by its project; "" for a text that is whole. */
+    uint32_t     visit_ms;          /**< When it was asked for. */
     uint8_t      pill_wait;         /**< A notice waits for its reaction to begin (GuiVisit). */
     bool         pill_due;          /**< The notice comes at pill_on_ms. */
     bool         pill_up;           /**< The notice goes at pill_off_ms. */
@@ -15331,8 +15337,9 @@ static void gui_welcome_mark(const char *word)
  *
  * Counted from Kody being put in his scene, where the way back from Welcome
  * finds him awake in his loop (face_wake_up), and only with him awake on a
- * bare face. A face that is never seen awake leaves the key `pending` for the
- * next boot, as kshell's dark glass does.
+ * bare face. The key says so once the line is on the glass (gui_pill_tick()):
+ * a face that is never seen awake leaves it `pending` for the next boot, as
+ * kshell's dark glass does.
  *
  * @param me The AO.
  */
@@ -15343,8 +15350,7 @@ static void gui_welcome_tick(Gui * const me)
                             khal_time_ms()) )
     {
         gui_visit(me, GUI_VISIT_NOTICE, KGUI_WELCOME_TEXT);
-        gui_welcome_mark(KGUI_WELCOME_DONE);
-        KLOG_N(TAG, "welcome: greeted, done");
+        KLOG_N(TAG, "welcome: the greeting goes to the face");
     }
 }
 
@@ -17406,8 +17412,7 @@ static void gui_curtain_look(Gui * const me, lv_obj_t const * const shot)
  * @brief Put the curtain's objects where the page stands.
  *
  * The settings cue says the curtain would open if the finger let go, and only
- * while a finger follows: a spring has no finger to tell. The lock pull has
- * its own, a hint in the top band, held while letting go would lock.
+ * while a finger follows: a spring has no finger to tell.
  *
  * @param me  The AO.
  * @param now khal_time_ms().
@@ -17429,14 +17434,6 @@ static void gui_curtain_place(Gui * const me, uint32_t now)
     me->curtain_arm = armed;
     kgui_curtain_show(gui_curtain_offset(me),
                       armed && (GUI_CURTAIN_SETTINGS == me->curtain_kind));
-    if ( armed && gui_curtain_is_face(me->curtain_kind) )
-    {
-        kgui_hint_hold(KGUI_CURTAIN_LOCK_TEXT);
-    }
-    else
-    {
-        kgui_hint_clear();
-    }
 }
 
 /**
@@ -31414,6 +31411,8 @@ static void gui_side_lift(Gui * const me, int32_t x, int32_t y)
 #define GUI_JOKE_MIN_MS     120000U
 #define GUI_JOKE_SPAN_MS    60000U
 #define GUI_PILL_ALONE_MS   4000U   /**< A notice with no Kody to read it. */
+#define GUI_VISIT_STALE_MS  300000U /**< A notice that has waited this long for the face is dropped. */
+#define GUI_VISIT_NAME_MS   5000U   /**< How long a notice about an app waits for the app's name. */
 #define GUI_PILL_PLUG_MS    3200U   /**< With <scene>_enchufado, from its start. */
 #define GUI_PILL_RIDE_AT_MS 198U    /**< <scene>_lee_aviso's f6. */
 #define GUI_PILL_RIDE_MS    2343U   /**< ...to f76. */
@@ -31456,6 +31455,82 @@ static bool gui_face_ask(Gui * const me, kui_pack_trigger_t t, GuiVisit pill)
 }
 
 /**
+ * @brief The notice's line alone, with no Kody to read it.
+ *
+ * @param me The AO, pill_text written.
+ */
+static void gui_pill_alone(Gui * const me)
+{
+    me->pill_wait   = (uint8_t)GUI_VISIT_NONE;
+    me->pill_due    = true;
+    me->pill_on_ms  = khal_time_ms();
+    me->pill_off_ms = me->pill_on_ms + GUI_PILL_ALONE_MS;
+}
+
+/**
+ * @brief Write the notice about the app that has just been installed, its
+ *        name cut with dots when the line has no room for all of it.
+ *
+ * @param me    The AO.
+ * @param label What the app is called.
+ */
+static void gui_visit_name(Gui * const me, const char *label)
+{
+    char   name[GUI_NOTICE_BYTES];
+    size_t drop = 0U;
+    bool   fits = false;
+
+    while ( (!fits) && (strlen(label) > drop) )
+    {
+        if ( kgui_name_cut(label, drop, name, sizeof(name)) )
+        {
+            lv_point_t said;
+
+            /* cppcheck-suppress nullPointer ; the format is a literal */
+            fits = ((size_t)snprintf(me->visit, sizeof(me->visit), GUI_NOTICE_READY, name)
+                    < sizeof(me->visit));
+            kgui_text_size(&said, me->visit, &kui_font_body);
+            fits = fits && (KGUI_FACE_NOTICE_W >= said.x);
+        }
+        ++drop;
+    }
+}
+
+/**
+ * @brief Whether the notice that waits for the face has its words.
+ *
+ * One about an app is written when it goes, not when it is asked for: the
+ * list that holds the app's name is asked again after every write, and its
+ * folder answers after the list. GUI_VISIT_NAME_MS is the longest that is
+ * waited; the name known by then is said.
+ *
+ * @param me The AO, with a notice that waits.
+ * @return true when me->visit is what the face is to say.
+ */
+static bool gui_visit_worded(Gui * const me)
+{
+    if ( '\0' != me->visit_app[0] )
+    {
+        const GuiFace *face = NULL;
+
+        for ( uint8_t i = 0U; (i < me->installed_count) && (NULL == face); ++i )
+        {
+            if ( strcmp(me->installed[i].name, me->visit_app) == 0 )
+            {
+                face = &me->installed[i].face;
+            }
+        }
+        if ( ((NULL != face) && face->settled)
+            || (GUI_VISIT_NAME_MS <= (khal_time_ms() - me->visit_ms)) )
+        {
+            gui_visit_name(me, gui_installed_label(me, me->visit_app));
+            me->visit_app[0] = '\0';
+        }
+    }
+    return '\0' == me->visit_app[0];
+}
+
+/**
  * @brief What Kody does on his own: the apocrifa's ks_face_poll().
  *
  * A notice that waited first, then a look, the time and the joke; one at a
@@ -31486,12 +31561,17 @@ static void gui_face_poll(Gui * const me)
         }
         me->hour_was = h;
     }
+    if ( ((uint8_t)GUI_VISIT_NONE != me->visit_kind) && (GUI_VISIT_STALE_MS <= (now - me->visit_ms)) )
+    {
+        KLOG_D(TAG, "face: a notice waited too long; dropped");
+        me->visit_kind = (uint8_t)GUI_VISIT_NONE;
+    }
     if ( !gui_screen_bare(me, kgui_screen_face) || (GUI_SHEET_NONE != me->sheet)
         || !me->face_woke || me->face_react_owed || kui_kody_is_reacting(me->face_kody) )
     {
         return;
     }
-    if ( (uint8_t)GUI_VISIT_NONE != me->visit_kind )
+    if ( ((uint8_t)GUI_VISIT_NONE != me->visit_kind) && gui_visit_worded(me) )
     {
         GuiVisit const           kind = (GuiVisit)me->visit_kind;
         kui_pack_trigger_t const t    = (GUI_VISIT_PLUG == kind) ? KUI_PACK_TRIGGER_PLUG : KUI_PACK_TRIGGER_NOTICE;
@@ -31500,10 +31580,8 @@ static void gui_face_poll(Gui * const me)
         if ( !kgui_assets_has_trigger(me->face_scene_on, t) )
         {
             /* No Kody to read it: the line alone. */
-            me->visit_kind  = (uint8_t)GUI_VISIT_NONE;
-            me->pill_due    = true;
-            me->pill_on_ms  = now;
-            me->pill_off_ms = now + GUI_PILL_ALONE_MS;
+            me->visit_kind = (uint8_t)GUI_VISIT_NONE;
+            gui_pill_alone(me);
         }
         else if ( gui_face_ask(me, t, kind) )
         {
@@ -31579,11 +31657,28 @@ static void gui_pill_tick(Gui * const me)
         me->pill_on_ms  = plug ? now : (now + GUI_PILL_RIDE_AT_MS);
         me->pill_off_ms = me->pill_on_ms + (plug ? GUI_PILL_PLUG_MS : GUI_PILL_RIDE_MS);
     }
+    if ( ((uint8_t)GUI_VISIT_NONE != me->pill_wait) && (!me->face_react_owed)
+        && !kui_kody_is_reacting(me->face_kody) )
+    {
+        /* The reaction it was to ride did not come: its file was read while
+         * he was still waking, or he went on another scene. The notice waits
+         * again, unless a newer one does. */
+        if ( (uint8_t)GUI_VISIT_NONE == me->visit_kind )
+        {
+            me->visit_kind = me->pill_wait;
+        }
+        me->pill_wait = (uint8_t)GUI_VISIT_NONE;
+    }
     if ( me->pill_due && ((int32_t)(now - me->pill_on_ms) >= 0) )
     {
         me->pill_due = false;
         me->pill_up  = true;
         kgui_screen_face_notice(me->pill_text);
+        if ( (strcmp(me->pill_text, KGUI_WELCOME_TEXT) == 0) && kgui_welcome_seen(&me->welcome) )
+        {
+            gui_welcome_mark(KGUI_WELCOME_DONE);
+            KLOG_N(TAG, "welcome: greeted, done");
+        }
     }
     if ( me->pill_up && ((int32_t)(now - me->pill_off_ms) >= 0) )
     {
@@ -31614,8 +31709,23 @@ static void gui_pill_clear(Gui * const me)
  */
 static void gui_visit(Gui * const me, GuiVisit kind, const char *text)
 {
-    me->visit_kind = (uint8_t)kind;
+    me->visit_kind   = (uint8_t)kind;
+    me->visit_ms     = khal_time_ms();
+    me->visit_app[0] = '\0';
     (void)snprintf(me->visit, sizeof(me->visit), "%s", text);
+}
+
+/**
+ * @brief The notice that an app has just been installed: its words are
+ *        written once its name is known (gui_visit_worded()).
+ *
+ * @param me      The AO.
+ * @param project The app's project name.
+ */
+static void gui_visit_ready(Gui * const me, const char *project)
+{
+    gui_visit(me, GUI_VISIT_NOTICE, "");
+    (void)snprintf(me->visit_app, sizeof(me->visit_app), "%s", project);
 }
 
 /**
@@ -34034,8 +34144,8 @@ static void on_face_loaded(lv_event_t *e)
 }
 
 /**
- * @brief A yellow pill is up: the tap or the top button opens what it asks
- *        for, the Time page or the list of zones.
+ * @brief A yellow pill is up: a tap on it or the top button opens what it
+ *        asks for, the Time page or the list of zones.
  *
  * @param me The AO.
  * @return true when the press was the pill's.
@@ -34064,7 +34174,8 @@ static bool gui_face_prompt_open(Gui * const me)
 }
 
 /**
- * @brief A tap on the face: Apps.
+ * @brief A tap on the face: Apps, or what a yellow pill asks for when the
+ *        finger landed on it.
  *
  * The recognizer's tap (gui_gesture_end()), anywhere on the glass, and only
  * on the face itself, bare (gui_screen_bare()). The door is posted: the
@@ -34074,10 +34185,15 @@ static bool gui_face_prompt_open(Gui * const me)
  */
 static void gui_face_tap(Gui * const me)
 {
-    if ( gui_screen_bare(me, kgui_screen_face) && (!gui_face_prompt_open(me)) )
+    if ( gui_screen_bare(me, kgui_screen_face) )
     {
-        me->door_mirrored = false;
-        gui_door_post(me, GUI_DOOR_LAUNCHER, "tap");
+        bool const pill = kgui_screen_face_prompt_at(me->gest_land_x, me->gest_land_y);
+
+        if ( (!pill) || (!gui_face_prompt_open(me)) )
+        {
+            me->door_mirrored = false;
+            gui_door_post(me, GUI_DOOR_LAUNCHER, "tap");
+        }
     }
 }
 
@@ -34251,9 +34367,15 @@ static void gui_assets_notify(kgui_assets_ev_t ev, uint16_t arg)
                 {
                     KLOG_D(TAG, "face: Kody reacts (once its file was read)");
                 }
+                else if ( (NULL == look) && ((uint8_t)GUI_VISIT_NONE != me->pill_wait) )
+                {
+                    /* No reaction to ride: the line alone. */
+                    gui_pill_alone(me);
+                }
                 else
                 {
-                    me->pill_wait = (uint8_t)GUI_VISIT_NONE;
+                    /* He does not take it now: a notice that rode it waits
+                     * again (gui_pill_tick()). */
                 }
             }
             break;
@@ -36676,7 +36798,7 @@ static bool gui_hint_over_title(void)
  * AO_AppMgr skips the copy of an app that does not fit the card and says so
  * once for each card mounted; the person is told, to free some space.
  *
- * @param me The AO, its face awake, Apps or Settings on the glass.
+ * @param me The AO, Apps or Settings on the glass.
  */
 static void gui_card_full_say(Gui * const me)
 {
@@ -36686,9 +36808,22 @@ static void gui_card_full_say(Gui * const me)
 }
 
 /**
+ * @brief Say on the face that the card is full: on the line under the hour,
+ *        where every notice of the face goes.
+ *
+ * @param me The AO, its face awake.
+ */
+static void gui_card_full_visit(Gui * const me)
+{
+    me->card_full_due = false;
+    KLOG_N(TAG, "the card is full: an app's copy does not fit");
+    gui_visit(me, GUI_VISIT_NOTICE, GUI_HINT_CARD_FULL);
+}
+
+/**
  * @brief Say the card's "full" that came while the glass was out of sight.
  *
- * Called on the way into the face awake, Apps and Settings.
+ * Called on the way into Apps and Settings.
  *
  * @param me The AO.
  */
@@ -36862,18 +36997,26 @@ static void gui_lp_park(Gui * const me)
 }
 
 /**
- * @brief Say on the glass why the board did not go where this AO asked.
+ * @brief Say on the glass that the board did not switch off.
  *
- * The hint is the words AO_LowPower refused with, as it published them: the
- * reader is told, not left holding a card that did nothing (design rule 6).
+ * On the face, the line under the hour; over a card or another screen, the
+ * hint. AO_LowPower's own words for why are the log's.
  *
- * @param me The AO, awake.
+ * @param me   The AO, awake.
+ * @param face The face is on the glass, or on its way to it.
  */
-static void gui_lp_refusal_say(Gui * const me)
+static void gui_lp_refusal_say(Gui * const me, bool face)
 {
     me->lp_refused_due = false;
     KLOG_N(TAG, "power off refused (%s)", me->lp_refused);
-    kgui_hint_alert(me->lp_refused);
+    if ( face )
+    {
+        gui_visit(me, GUI_VISIT_NOTICE, GUI_HINT_NOT_OFF);
+    }
+    else
+    {
+        kgui_hint_alert(GUI_HINT_NOT_OFF);
+    }
 }
 
 /**
@@ -36898,7 +37041,7 @@ static void gui_lp_refused(Gui * const me, LowPowerRefusedEvt const * const r)
         }
         else
         {
-            gui_lp_refusal_say(me);
+            gui_lp_refusal_say(me, gui_screen_bare(me, kgui_screen_face));
         }
     }
 }
@@ -36939,7 +37082,7 @@ static QState gui_lp_resume(Gui * const me)
     KLOG_N(TAG, "awake again: back to the face");
     if ( me->lp_refused_due )
     {
-        gui_lp_refusal_say(me);
+        gui_lp_refusal_say(me, true);
     }
     /* A battery that went critical during the rest is said now, with the glass
      * back, and not a reading later. */
@@ -37343,7 +37486,7 @@ static QState gui_rest_unpark(Gui * const me)
     }
     if ( me->lp_refused_due )
     {
-        gui_lp_refusal_say(me);
+        gui_lp_refusal_say(me, true);
     }
     gui_battery_check(me, ((uint8_t)GUI_SET_BAT_CRIT == me->bat_state));
     return Q_TRAN(&Gui_rest);
@@ -38717,10 +38860,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                  * mailbox - has nothing to announce. */
                 if ( '\0' != d->name[0] )
                 {
-                    char t[GUI_NOTICE_BYTES];
-
-                    (void)snprintf(t, sizeof(t), "%.32s is ready", d->name);
-                    gui_visit(me, GUI_VISIT_NOTICE, t);
+                    gui_visit_ready(me, d->name);
                 }
                 /* installed[] is stale the instant a write finishes: the
                  * directory just gained (or replaced) an entry. Ask both
@@ -40714,7 +40854,10 @@ static QState gui_awake_events(Gui * const me, QEvt const * const e)
     {
         case Q_ENTRY_SIG: {
             s_gui_state = "face";
-            gui_card_full_due_say(me);
+            if ( me->card_full_due )
+            {
+                gui_card_full_visit(me);
+            }
             /* The time without input counts from here: from the boot, from
              * the door that led to the face, from Rest and from a card that
              * has gone. */
@@ -40901,7 +41044,7 @@ static QState gui_awake_events(Gui * const me, QEvt const * const e)
             break;
         }
         case APP_CARD_FULL_SIG: {
-            gui_card_full_say(me);
+            gui_card_full_visit(me);
             status = Q_HANDLED();
             break;
         }

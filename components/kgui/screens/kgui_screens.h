@@ -186,7 +186,9 @@ extern "C" {
  *  stands on its bottom edge, y 202..502, and every animation the face plays
  *  is drawn for exactly this canvas. */
 #define KGUI_FACE_SCENE_H  334
-#define KGUI_FACE_NOTICE_W 330             /**< The notice line's room before the hour places it. */
+#define KGUI_FACE_NOTICE_W 330             /**< The notice line's room: from the hour's first column to the date's last. */
+#define KGUI_FACE_PROMPT_REACH 8            /**< A finger this far outside a yellow pill is on it, in pixels. */
+#define KGUI_FACE_ARC_ASIDE 16             /**< How far the hour and "Turn off" stand to the right while the arc is up. */
 #define KGUI_NOTICE_IN_MS  99U             /**< It comes in: KS_T_PAGE on the 33 ms grid. */
 #define KGUI_NOTICE_OUT_MS 99U             /**< It goes: KS_T_BACK on the same grid. */
 
@@ -415,6 +417,15 @@ void kgui_screen_face_shift(int32_t dx, int32_t dy);
  * @param zone     "Choose your time zone" over the date.
  */
 void kgui_screen_face_prompt(bool set_time, bool zone);
+
+/**
+ * @brief Whether a point of the glass is on a yellow pill that shows.
+ *
+ * @param x The column.
+ * @param y The row.
+ * @return true on the pill, or KGUI_FACE_PROMPT_REACH outside its edge.
+ */
+bool kgui_screen_face_prompt_at(int32_t x, int32_t y);
 
 /**
  * @brief What the knock's row says after its dot.

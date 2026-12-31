@@ -14,6 +14,7 @@ void kgui_welcome_load(kgui_welcome_t *w, const char *word)
     w->armed   = false;
     w->woke_ms = 0U;
     w->said    = false;
+    w->seen    = false;
 }
 
 bool kgui_welcome_pending(const kgui_welcome_t *w)
@@ -47,10 +48,25 @@ bool kgui_welcome_due(kgui_welcome_t *w, bool woke, bool bare, uint32_t now_ms)
     return due;
 }
 
+bool kgui_welcome_seen(kgui_welcome_t *w)
+{
+    bool const first = w->said && (!w->seen);
+
+    if ( first )
+    {
+        w->seen = true;
+    }
+    return first;
+}
+
 void kgui_welcome_notice(kgui_welcome_t *w, bool notice)
 {
     if ( !notice )
     {
+        if ( w->said && (!w->seen) )
+        {
+            w->pending = true;
+        }
         w->said = false;
     }
 }
