@@ -7,9 +7,12 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "kaos.h"
 #include "kode_defs.h"
+
+#define OFF_WHO_CABLE "cable:"   /**< What a refusal begins with when the cable made it. */
 
 bool kgui_stopped_is(int end)
 {
@@ -82,6 +85,17 @@ void kgui_crit_taken(kgui_crit_t *c)
 bool kgui_crit_waits(bool locked, bool system, bool yields, bool guided, bool parked)
 {
     return locked || (system && (!yields)) || guided || parked;
+}
+
+kgui_off_no_t kgui_off_no(const char *why)
+{
+    kgui_off_no_t no = KGUI_OFF_NO_OTHER;
+
+    if ( (NULL != why) && (strncmp(why, OFF_WHO_CABLE, strlen(OFF_WHO_CABLE)) == 0) )
+    {
+        no = KGUI_OFF_NO_CABLE;
+    }
+    return no;
 }
 
 const char *kgui_reset_why(uint8_t step, uint32_t status)

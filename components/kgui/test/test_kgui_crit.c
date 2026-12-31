@@ -111,6 +111,15 @@ void test_crit_is_never_due_with_no_cell_seen(void)
     TEST_ASSERT_FALSE(kgui_crit_due(&c, true, false, 0U));
 }
 
+/* The words are AO_LowPower's, "who: why". */
+void test_a_refusal_to_turn_off_tells_the_cable_from_the_rest(void)
+{
+    TEST_ASSERT_EQUAL_INT(KGUI_OFF_NO_CABLE, kgui_off_no("cable: external power"));
+    TEST_ASSERT_EQUAL_INT(KGUI_OFF_NO_OTHER, kgui_off_no("request: request pending"));
+    TEST_ASSERT_EQUAL_INT(KGUI_OFF_NO_OTHER, kgui_off_no(""));
+    TEST_ASSERT_EQUAL_INT(KGUI_OFF_NO_OTHER, kgui_off_no(NULL));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -123,5 +132,6 @@ int main(void)
     RUN_TEST(test_crit_is_not_due_while_the_cable_is_in);
     RUN_TEST(test_crit_is_due_again_once_the_cable_goes_out);
     RUN_TEST(test_crit_is_never_due_with_no_cell_seen);
+    RUN_TEST(test_a_refusal_to_turn_off_tells_the_cable_from_the_rest);
     return UNITY_END();
 }

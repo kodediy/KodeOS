@@ -1311,7 +1311,7 @@ void kgui_screen_face_build(void)
     lv_label_set_long_mode(s_notice, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_notice, "");
     lv_obj_set_style_text_font(s_notice, &kui_font_body, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_notice, KUI_COLOR_TEXT, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_notice, KUI_COLOR_TEXT_ON_BG, LV_PART_MAIN);
     lv_obj_set_scrollable(s_notice, false);
     lv_obj_set_hidden(s_notice, true);
 

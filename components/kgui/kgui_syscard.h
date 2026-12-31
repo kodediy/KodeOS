@@ -70,8 +70,7 @@ const char *kgui_stopped_reason(int end);
 
 #define KGUI_BAT_CRIT_PCT        10U  /**< At or under this charge, and not charging, the battery is critical. */
 #define KGUI_BAT_CRIT_REARM_PCT  3U   /**< The card rises again only after the charge climbs this far above critical, or the cable goes in. */
-#define KGUI_CRIT_TITLE          "Battery"            /**< The critical card's title. */
-#define KGUI_CRIT_SUB            "Critical"           /**< ...and what is under it. */
+#define KGUI_CRIT_TITLE          "Battery low"        /**< The critical card's title. */
 #define KGUI_CRIT_PLUG           "Plug in the cable." /**< Its line: what it asks for. */
 
 /** @brief Whether the critical card has been raised for this entry into critical. */
@@ -127,6 +126,24 @@ void kgui_crit_taken(kgui_crit_t *c);
  * @return true when the card has to wait.
  */
 bool kgui_crit_waits(bool locked, bool system, bool yields, bool guided, bool parked);
+
+/* ---- Turning off ----------------------------------------------------------- */
+
+/** @brief Why a request to turn off was refused, as the card tells it. */
+typedef enum {
+    KGUI_OFF_NO_NONE = 0,  /**< It was not. */
+    KGUI_OFF_NO_CABLE,     /**< A cable feeds the board: unplugging it is the way. */
+    KGUI_OFF_NO_OTHER      /**< Anything else: asking again may do. */
+} kgui_off_no_t;
+
+/**
+ * @brief Read the words a request to turn off was refused with.
+ *
+ * @param why "who: why", as LowPowerRefusedEvt carries it.
+ * @return KGUI_OFF_NO_CABLE when the cable refused it; KGUI_OFF_NO_OTHER for
+ *         any other words, and for NULL.
+ */
+kgui_off_no_t kgui_off_no(const char *why);
 
 /* ---- The factory reset ----------------------------------------------------- */
 

@@ -54,7 +54,7 @@ void kgui_charge_words(kgui_charge_t state, uint8_t soc, char *out, size_t cap)
     switch ( state )
     {
         case KGUI_CHARGE_ON: {
-            (void)snprintf(out, cap, "Charging, %u %%", (unsigned)soc);
+            (void)snprintf(out, cap, "Charging, %u%%", (unsigned)soc);
             break;
         }
         case KGUI_CHARGE_FULL: {
@@ -70,7 +70,14 @@ void kgui_charge_words(kgui_charge_t state, uint8_t soc, char *out, size_t cap)
             break;
         }
         case KGUI_CHARGE_IDLE: {
-            (void)snprintf(out, cap, "Plugged in");
+            if ( KGUI_CHARGE_NEAR_FULL_PCT <= soc )
+            {
+                (void)snprintf(out, cap, "Fully charged");
+            }
+            else
+            {
+                (void)snprintf(out, cap, "Not charging");
+            }
             break;
         }
         case KGUI_CHARGE_NO_CABLE:
@@ -79,6 +86,64 @@ void kgui_charge_words(kgui_charge_t state, uint8_t soc, char *out, size_t cap)
             break;
         }
     }
+}
+
+bool kgui_charge_read(kgui_charge_t state, uint8_t soc, uint16_t vbat_mv, bool seen)
+{
+    return (0U != soc) || seen || (KGUI_CHARGE_ON == state)
+           || ((KGUI_CHARGE_NO_CABLE == state) && (KGUI_CHARGE_CELL_MIN_MV <= vbat_mv));
+}
+
+kgui_charge_page_t kgui_charge_page(kgui_charge_t state, uint8_t soc, bool low, bool read, bool settled)
+{
+    kgui_charge_page_t page = { "On battery", NULL, false, false };
+
+    if ( !read )
+    {
+        page.title = "No reading";
+    }
+    else if ( KGUI_CHARGE_NO_CABLE == state )
+    {
+        if ( low )
+        {
+            page.title = "Battery low";
+            page.line  = "Plug in the cable";
+        }
+    }
+    else if ( KGUI_CHARGE_ON == state )
+    {
+        page.title = "Charging";
+        page.cable = true;
+    }
+    else if ( (KGUI_CHARGE_FULL == state)
+             || ((KGUI_CHARGE_IDLE == state) && (KGUI_CHARGE_NEAR_FULL_PCT <= soc)) )
+    {
+        page.title = "Fully charged";
+        page.cable = true;
+        page.full  = true;
+    }
+    else
+    {
+        page.title = "Not charging";
+        page.cable = true;
+        if ( KGUI_CHARGE_WARM == state )
+        {
+            page.line = "Too warm, let it cool";
+        }
+        else if ( KGUI_CHARGE_COLD == state )
+        {
+            page.line = "Too cold, warm it up";
+        }
+        else if ( settled )
+        {
+            page.line = "Try another cable";
+        }
+        else
+        {
+            /* The cable has just come in: the charge may be about to start. */
+        }
+    }
+    return page;
 }
 
 bool kgui_charge_notice(kgui_charge_t was, kgui_charge_t now, bool plugged, bool *owed,

@@ -94,6 +94,7 @@
 #include "khal_system.h"
 #include "khal_nvs.h"     /* what kgui keeps: its own namespace */
 
+LV_IMAGE_DECLARE(kgui_glyph_gauge_40);
 LV_IMAGE_DECLARE(kgui_glyph_power_180);
 LV_IMAGE_DECLARE(kgui_glyph_wifi_46);
 LV_IMAGE_DECLARE(kgui_glyph_bt_46);
@@ -1112,6 +1113,8 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_OFF_TITLE       "Turn off?"                      /**< The Turn off card's title. */
 #define GUI_OFF_BUTTON      "Turn off"                       /**< ...and its red button. */
 #define GUI_OFF_USB_TITLE   "Unplug to turn off"                 /**< What the Turn off card says while a cable is in: it cannot turn off. */
+#define GUI_OFF_FAIL_TITLE  "Couldn't turn off"              /**< ...and when it was refused for anything else. */
+#define GUI_OFF_FAIL_BUTTON "Retry"                          /**< ...with its yellow button. */
 #define GUI_HINT_ROOM_LOST  "No answer"                      /**< What it says when AO_AppMgr does not answer. */
 #define GUI_HINT_TOO_BIG    "Too big for this Dot"           /**< What it says of an app that cannot fit the apps region. */
 #define GUI_LONG_PRESS_MS   KODE_BUTTON_HOLD_MS                  /**< A finger that stays on an app's row, or on the Wi-Fi or Bluetooth circle, this long, within KUI_GESTURE_TAP_PX of where it landed and with no claim, opens its details or its page: the time TOP held takes. */
@@ -1376,7 +1379,6 @@ _Static_assert(((sizeof(GUI_C5_SERVICE) - 1U) + (sizeof(KGUI_C5UP_QUERY) - 1U)
 #define GUI_EVICT_TRIES       4U     /**< How many times a busy answer is asked again before the launcher says so. */
 #define GUI_EVICT_DEADLINE_MS 1500U  /**< How long the answer of AO_AppMgr is waited for: a later one is not an answer to this ask. */
 #define GUI_EVICT_LOST_MS     35000U /**< How long after a question the end it is owed is waited for before it counts as lost: AO_AppMgr gives up on the card after 30 s. */
-#define GUI_CRIT_SUB_MAX      24U    /**< Room for "Critical, 100 %" under the critical card's title. */
 
 /** @brief Where the install of a file from the SD has got to. */
 typedef enum {
@@ -1475,8 +1477,7 @@ typedef enum {
 #define GUI_TAG_BLE_FORGET    43U   /* forget every one of them             */
 #define GUI_TAG_BLE_PAIR      45U   /* show the board, so a new one pairs   */
 #define GUI_TAG_BAT_VALUE     50U   /* what is left, as a fill              */
-#define GUI_TAG_BAT_FLOW      51U   /* charging or discharging, and at what */
-#define GUI_TAG_BAT_VOLT      52U   /* the cell's terminal voltage          */
+#define GUI_TAG_BAT_FLOW      51U   /* what the cell is doing, and why      */
 #define GUI_TAG_BAT_TEMP      53U   /* the gauge's TS pin                   */
 #define GUI_TAG_ABOUT_RADIO   60U   /* the C5's own firmware                */
 #define GUI_TAG_ABOUT_CARD    61U   /* the microSD, if there is one         */
@@ -2599,6 +2600,7 @@ typedef struct {
                                       *   while the time is unknown
                                       *   (gui_time_fill(), gui_more_fill(),
                                       *   gui_time_follow()).                */
+    uint8_t   off_no;               /**< Why the last request to turn off was refused (kgui_off_no_t). */
     uint8_t   off_mode;             /**< The red arc: GUI_OFF_IDLE, _FILL or
                                       *   _EMPTY (gui_off_arc_tick()).      */
     uint16_t  off_pm;               /**< The share of the arc drawn, in
@@ -2760,6 +2762,9 @@ typedef struct {
     bool         power_seen;        /**< The cable has been read once: an edge means something. */
     uint8_t      chg_state;         /**< What the cable is doing (kgui_charge_t). */
     bool         plug_owed;         /**< The cable's notice waits for a reading that knows. */
+    kgui_charge_page_t bat_page;    /**< The words the Battery page was written with. */
+    bool         visit_charge;      /**< The notice that waits is about the cable. */
+    uint32_t     visit_ms;          /**< When it was left. */
     uint8_t      visit_kind;        /**< A notice that waits for the face (GuiVisit). */
     char         visit[48];         /**< Its text. */
     uint8_t      pill_wait;         /**< A notice waits for its reaction to begin (GuiVisit). */
@@ -3675,6 +3680,7 @@ static void gui_pill_fill(lv_obj_t const * const pill, uint8_t pct,
 static lv_color_t gui_bat_grade(Gui const * const me, lv_color_t fine,
                                 lv_color_t low, lv_color_t critical);
 static lv_color_t gui_bat_bar_colour(Gui const * const me);
+static kgui_charge_page_t gui_bat_words(Gui const * const me);
 static void gui_cc_paint(Gui * const me);
 static void gui_seed_bright(Gui * const me, uint8_t pct);
 static void gui_last_load(Gui * const me);
@@ -3740,6 +3746,8 @@ typedef enum {
     GUI_VISIT_PLUG,      /**< <scene>_enchufado: with the reaction, 3200 ms. */
     GUI_VISIT_NOTICE     /**< <scene>_lee_aviso: from its frame 6 to its frame 76. */
 } GuiVisit;
+
+#define GUI_VISIT_CHARGE_MS 30000U  /**< How long a notice about the cable waits for the face: later, it is no news. */
 
 static void gui_face_poll(Gui * const me);
 static void gui_pill_tick(Gui * const me);
@@ -15236,22 +15244,16 @@ static void gui_progress_wait(Gui * const me, const char *name, const char *stat
 }
 
 /**
- * @brief Write the critical battery screen: the red battery, the charge and
- *        what to do.
+ * @brief Write the critical battery screen: the red battery and what to do.
  *
  * @param me The AO.
  */
 static void gui_battery_fill(Gui * const me)
 {
-    char sub[GUI_CRIT_SUB_MAX];
-
     me->sheet_locked = false;
-    (void)snprintf(sub, sizeof(sub), "%s, %u %%", KGUI_CRIT_SUB, (unsigned)me->soc);
     gui_frame_begin(me);
     kgui_sys_pile(&me->sys);
-    kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, KGUI_CRIT_TITLE, sub,
-                  KGUI_CRIT_PLUG);
-    gui_sheet_action(me, KGUI_CARD_OK, GUI_ACT_PRIMARY);
+    gui_tell_card(me, KGUI_CRIT_TITLE, KGUI_CRIT_PLUG);
 }
 
 /**
@@ -19360,6 +19362,7 @@ static void gui_off_ask(Gui * const me, const char *why)
 {
     /* The hold that asks is spent: its release is the card's, not the face's. */
     me->bot_face = false;
+    me->off_no   = (uint8_t)KGUI_OFF_NO_NONE;
     KLOG_N(TAG, "turn off? asked (%s)", why);
     gui_sheet_open_kind(me, GUI_SHEET_POWEROFF);
 }
@@ -19383,6 +19386,18 @@ static void gui_off_dismiss(Gui * const me)
 }
 
 /**
+ * @brief Whether the Turn off card says that the cable is why it cannot: the
+ *        cable is in, or the request was refused for one.
+ *
+ * @param me The AO.
+ * @return true for "Unplug to turn off".
+ */
+static bool gui_off_on_cable(Gui const * const me)
+{
+    return me->vbus || ((uint8_t)KGUI_OFF_NO_CABLE == me->off_no);
+}
+
+/**
  * @brief Write the Turn off card: a red glyph, "Turn off?", Close and a red
  *        Turn off, on the system screen's frame (kgui_sysscreen.h).
  *
@@ -19390,19 +19405,27 @@ static void gui_off_dismiss(Gui * const me)
  * feeds SYS, so the board cannot switch off while the cable is in and the
  * request is refused. The card then says so in place of the other: the power
  * glyph in the text colour, "Unplug to turn off", and OK, which closes it.
+ * A request refused for anything else turns the card into "Couldn't turn
+ * off", with Close and Retry.
  *
  * @param me The AO.
  */
 static void gui_off_fill(Gui * const me)
 {
     gui_frame_begin(me);
-    if ( me->vbus )
+    if ( gui_off_on_cable(me) )
     {
         /* On the cable it cannot turn off, so the card says that and nothing
          * more: the power glyph in the text colour, the title on one line
          * and one button, OK, which closes it. */
         kgui_sys_glyph(&me->sys, &kgui_glyph_power_180, KUI_COLOR_TEXT_ON_BG);
         gui_tell_card(me, GUI_OFF_USB_TITLE, NULL);
+    }
+    else if ( (uint8_t)KGUI_OFF_NO_OTHER == me->off_no )
+    {
+        kgui_sys_glyph(&me->sys, &kgui_glyph_power_180, KUI_COLOR_TEXT_ON_BG);
+        gui_ask_card(me, GUI_OFF_FAIL_TITLE, NULL, KGUI_CARD_CLOSE, GUI_OFF_FAIL_BUTTON,
+                     GUI_ACT_PRIMARY);
     }
     else
     {
@@ -19802,7 +19825,7 @@ static lv_color_t gui_bat_bar_colour(Gui const * const me)
 {
     lv_color_t fill;
 
-    if ( ((uint8_t)GUI_SET_BAT_CHG == me->bat_state) || (me->bat_done && me->vbus) )
+    if ( ((uint8_t)GUI_SET_BAT_CHG == me->bat_state) || gui_bat_words(me).full )
     {
         fill = KUI_COLOR_CHARGE;
     }
@@ -20950,7 +20973,7 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
             /* The card asked, and this is the answer: the one place the
              * ending is requested from. On the cable AO_LowPower refuses
              * and says why (gui_lp_refused()); the card stays. */
-            if ( me->vbus )
+            if ( gui_off_on_cable(me) )
             {
                 /* On the cable the card only says why it cannot: its OK
                  * closes it. */
@@ -26390,159 +26413,155 @@ static void gui_ble_blink(Gui * const me)
 }
 
 /**
- * @brief The Battery sheet: what is left, and the four numbers behind it.
+ * @brief Whether the charge can be shown: something has measured a cell.
  *
- * THE ONLY PAGE THAT DOES NOTHING. Every row is a reading, in the order a
- * reader asks for them - how much, which way it is going, and then the two
- * measurements that explain the first two.
+ * @param me The AO.
+ * @return true when the figure is a cell's.
+ */
+static bool gui_bat_known(Gui const * const me)
+{
+    return me->power_seen
+           && kgui_charge_read((kgui_charge_t)me->chg_state, me->soc, me->vbat_mv, me->crit.armed);
+}
+
+/**
+ * @brief What the Battery page says now.
  *
- * Row 0 is a level bar, filled to the charge in the level yellow the Screen
- * card's bar wears. The state the charge is in (low, critical) is told by
- * the header's icon and never by the bar: a state colour stands in an icon
- * that says a state, and nowhere else.
+ * @param me The AO.
+ * @return The words (kgui_charge_page()).
+ */
+static kgui_charge_page_t gui_bat_words(Gui const * const me)
+{
+    bool const low = ((uint8_t)GUI_SET_BAT_LOW == me->bat_state)
+                     || ((uint8_t)GUI_SET_BAT_CRIT == me->bat_state);
+
+    return kgui_charge_page((kgui_charge_t)me->chg_state, me->soc, low, gui_bat_known(me),
+                            !me->plug_owed);
+}
+
+/**
+ * @brief Write the Battery page's bar: the figure and its fill, or two dashes
+ *        on an empty track while nothing measures a cell.
+ *
+ * @param me  The AO.
+ * @param bar The bar (gui_sheet_bar()).
+ */
+static void gui_bat_bar_write(Gui const * const me, lv_obj_t const * const bar)
+{
+    lv_obj_t * const name = lv_obj_find_by_name(bar, "name");
+    lv_obj_t * const fill = lv_obj_find_by_name(bar, "fill");
+    lv_obj_t * const img  = lv_obj_find_by_name(bar, "slot_img");
+    lv_color_t       ink  = KUI_COLOR_TEXT_ON_BG;
+
+    if ( gui_bat_known(me) )
+    {
+        lv_color_t const col = gui_bat_bar_colour(me);
+        char             text[8];
+
+        (void)snprintf(text, sizeof(text), "%u%%", (unsigned)me->soc);
+        if ( NULL != name )
+        {
+            lv_label_set_text(name, text);
+        }
+        gui_pill_fill(bar, me->soc, col);
+        ink = gui_ink_on(col);
+    }
+    else
+    {
+        if ( NULL != fill )
+        {
+            lv_obj_set_hidden(fill, true);
+        }
+        if ( NULL != name )
+        {
+            lv_label_set_text(name, "--");
+            lv_obj_set_x(name, KGUI_CC_FIG_IN_X);
+            lv_obj_set_style_text_color(name, KUI_COLOR_TEXT_ON_BG, LV_PART_MAIN);
+        }
+    }
+    if ( NULL != img )
+    {
+        lv_obj_set_style_image_recolor(img, ink, LV_PART_MAIN);
+    }
+}
+
+/**
+ * @brief The Battery page: how much is left, what the cell is doing and why,
+ *        and how warm it is.
+ *
+ * Every row is a reading. The bar's fill is Light Grey, green while the cell
+ * fills or is full, and red while it is low (gui_bat_bar_colour()); the row
+ * under it says it in words (kgui_charge_page()).
  *
  * @param me The AO.
  */
 static void gui_bat_fill(Gui * const me)
 {
-    GuiSetLook const look = gui_more_look((uint8_t)GUI_MORE_BAT);
-    bool const chg = ((uint8_t)GUI_SET_BAT_CHG == me->bat_state);
-    /* THE THIRD STATE, and the row is the only place it shows. A cell that
-     * has reached termination is neither filling nor emptying: the PMIC
-     * holds it there and the gauge reads the 0 mA that goes with it, and a
-     * page headed "On USB" whose next line says "Discharging / 0 mA" reads
-     * as a fault to anybody not holding the schematic (2026-09-15). A cable
-     * with a charger that is not charging and has not terminated gets its
-     * own word below. */
-    bool const done = me->bat_done && me->vbus;
-    char line[24];
+    GuiSetLook const look  = gui_more_look((uint8_t)GUI_MORE_BAT);
+    const void      *glyph = &kui_glyph_battery;
+    lv_obj_t        *bar;
 
-    /* The header says WHICH WAY, the rows say how much: the percentage is on
-     * row 0 and printing it here as well would be printing it twice. */
-    const char *way = "On battery";
-
-    if ( chg )
-    {
-        way = "Charging";
-    }
-    else if ( KGUI_CHARGE_WARM == (kgui_charge_t)me->chg_state )
-    {
-        way = "Too warm to charge";
-    }
-    else if ( KGUI_CHARGE_COLD == (kgui_charge_t)me->chg_state )
-    {
-        way = "Too cold to charge";
-    }
-    else if ( me->vbus )
-    {
-        way = "On USB";
-    }
-    else
-    {
-        /* Running off the cell: the word already says it. */
-    }
-    gui_sheet_header(me, look.glyph, KUI_COLOR_TEXT, look.title, way);
-    gui_sheet_header_tint(me, gui_bat_grade(me, KUI_COLOR_TEXT_ON_BG,
-                                            KUI_COLOR_WARN, KUI_COLOR_DANGER));
-
-    lv_obj_t * const v = gui_sheet_bar(me, me->soc, gui_bat_bar_colour(me));
-    if ( NULL != v )
+    me->bat_page = gui_bat_words(me);
+    gui_sheet_header(me, look.glyph, KUI_COLOR_TEXT, look.title, "");
+    bar = gui_sheet_bar(me, me->soc, gui_bat_bar_colour(me));
+    if ( NULL != bar )
     {
         me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BAT_VALUE;
         /* A reading: no ring (gui_sheet_reads()) and no tap to answer. */
-        lv_obj_set_clickable(v, false);
+        lv_obj_set_clickable(bar, false);
+        gui_bat_bar_write(me, bar);
     }
-
-    /* Milliamps and not amps: everything this board does is a few hundred of
-     * them, and a reading in amps would be "0.4" for every state it has. */
-    (void)snprintf(line, sizeof(line), "%d mA", (int)me->current_ma);
-    const char *flow = "Discharging";
-    if ( chg )
+    if ( me->bat_page.cable )
     {
-        flow = "Charging";
+        glyph = &kui_glyph_usb;
     }
-    else if ( done )
-    {
-        flow = "Charged";
-    }
-    else if ( me->vbus )
-    {
-        /* On the cable with no current into the cell and no termination: a
-         * charge that is paused or topped up (98 %), and the cell is not
-         * discharging either. */
-        flow = "Not charging";
-    }
-    else
-    {
-        /* Running off the cell, which is what the word already says. */
-    }
-    if ( me->vbus )
-    {
-        (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_FLOW, flow, line, &kui_glyph_usb,
-                           KGUI_PAGEROW_READ, false);
-    }
-    else
-    {
-        (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_FLOW, flow, line, &kui_glyph_battery,
-                           KGUI_PAGEROW_READ, false);
-    }
-
-    (void)snprintf(line, sizeof(line), "%u.%02u V",
-                   (unsigned)(me->vbat_mv / 1000U),
-                   (unsigned)((me->vbat_mv % 1000U) / 10U));
-    (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_VOLT, "Voltage", line, &kui_glyph_bolt,
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_FLOW, me->bat_page.title, me->bat_page.line, glyph,
                        KGUI_PAGEROW_READ, false);
-
-    /* Only once the gauge has answered. A temperature row reading 0 C on a
-     * board that has never been asked is worse than no row at all. */
-    if ( me->temp_known )
+    /* Only once the gauge has answered, and with a cell to be warm. */
+    if ( me->temp_known && gui_bat_known(me) )
     {
+        char line[24];
+
         (void)snprintf(line, sizeof(line), "%d \xC2\xB0" "C", (int)me->temp_c);
-        (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_TEMP, "Temperature", line, NULL,
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_TEMP, "Temperature", line, &kgui_glyph_gauge_40,
                            KGUI_PAGEROW_READ, false);
     }
 }
 
 /**
- * @brief Move the Battery sheet's four readings without rebuilding it.
+ * @brief Whether the Battery page is written with other words than the ones
+ *        a reading asks for: the page is then built again, and not only its
+ *        figures.
  *
- * gui_wifi_link_row()'s argument, one sheet along: AO_Power publishes every
- * poll and this sheet asks for two more answers every two seconds, so a
- * rebuild on each of them would delete and recreate four pills - and throw
- * the ring and the scroll away - to change a handful of digits.
- *
- * WHAT a row is about can still change (a cable arriving turns Discharging
- * into Charging; the first temperature adds a row), and that IS a rebuild -
- * the caller decides which of the two it is by comparing the shape.
+ * @param me The AO, with the reading already copied.
+ * @return true when the words moved.
+ */
+static bool gui_bat_words_moved(Gui const * const me)
+{
+    kgui_charge_page_t const now = gui_bat_words(me);
+
+    return (now.title != me->bat_page.title) || (now.line != me->bat_page.line);
+}
+
+/**
+ * @brief Move the Battery page's two figures without building it again: the
+ *        ring and the scroll stay where they are.
  *
  * @param me The AO.
  */
 static void gui_bat_refresh(Gui * const me)
 {
-    char line[24];
     uint8_t idx = gui_sheet_find(me, (uint16_t)GUI_TAG_BAT_VALUE);
 
     if ( (uint8_t)GUI_SHEET_ROWS_MAX > idx )
     {
-        gui_sheet_refresh_value(me, idx, me->soc, gui_bat_bar_colour(me));
-    }
-    idx = gui_sheet_find(me, (uint16_t)GUI_TAG_BAT_FLOW);
-    if ( (uint8_t)GUI_SHEET_ROWS_MAX > idx )
-    {
-        (void)snprintf(line, sizeof(line), "%d mA", (int)me->current_ma);
-        gui_sheet_row_sub(me, idx, line);
-    }
-    idx = gui_sheet_find(me, (uint16_t)GUI_TAG_BAT_VOLT);
-    if ( (uint8_t)GUI_SHEET_ROWS_MAX > idx )
-    {
-        (void)snprintf(line, sizeof(line), "%u.%02u V",
-                       (unsigned)(me->vbat_mv / 1000U),
-                       (unsigned)((me->vbat_mv % 1000U) / 10U));
-        gui_sheet_row_sub(me, idx, line);
+        gui_bat_bar_write(me, me->sheet_rows[idx]);
     }
     idx = gui_sheet_find(me, (uint16_t)GUI_TAG_BAT_TEMP);
     if ( (uint8_t)GUI_SHEET_ROWS_MAX > idx )
     {
+        char line[24];
+
         (void)snprintf(line, sizeof(line), "%d \xC2\xB0" "C", (int)me->temp_c);
         gui_sheet_row_sub(me, idx, line);
     }
@@ -31491,6 +31510,12 @@ static void gui_face_poll(Gui * const me)
     {
         return;
     }
+    if ( me->visit_charge && ((uint8_t)GUI_VISIT_NONE != me->visit_kind)
+        && ((!me->vbus) || ((now - me->visit_ms) >= GUI_VISIT_CHARGE_MS)) )
+    {
+        /* The cable is out again, or has been in for long: no news. */
+        me->visit_kind = (uint8_t)GUI_VISIT_NONE;
+    }
     if ( (uint8_t)GUI_VISIT_NONE != me->visit_kind )
     {
         GuiVisit const           kind = (GuiVisit)me->visit_kind;
@@ -31614,7 +31639,9 @@ static void gui_pill_clear(Gui * const me)
  */
 static void gui_visit(Gui * const me, GuiVisit kind, const char *text)
 {
-    me->visit_kind = (uint8_t)kind;
+    me->visit_kind   = (uint8_t)kind;
+    me->visit_charge = false;
+    me->visit_ms     = khal_time_ms();
     (void)snprintf(me->visit, sizeof(me->visit), "%s", text);
 }
 
@@ -36862,10 +36889,12 @@ static void gui_lp_park(Gui * const me)
 }
 
 /**
- * @brief Say on the glass why the board did not go where this AO asked.
+ * @brief Say on the glass that the board did not turn off.
  *
- * The hint is the words AO_LowPower refused with, as it published them: the
- * reader is told, not left holding a card that did nothing (design rule 6).
+ * The Turn off card says it: on the cable, to unplug it; for anything else,
+ * that it couldn't, with Retry. The card is written again when it is still
+ * up, and raised when it is not. The words AO_LowPower refused with go to the
+ * log.
  *
  * @param me The AO, awake.
  */
@@ -36873,7 +36902,15 @@ static void gui_lp_refusal_say(Gui * const me)
 {
     me->lp_refused_due = false;
     KLOG_N(TAG, "power off refused (%s)", me->lp_refused);
-    kgui_hint_alert(me->lp_refused);
+    me->off_no = (uint8_t)kgui_off_no(me->lp_refused);
+    if ( GUI_SHEET_POWEROFF == me->sheet )
+    {
+        gui_sheet_refill(me);
+    }
+    else
+    {
+        gui_sheet_open_kind(me, GUI_SHEET_POWEROFF);
+    }
 }
 
 /**
@@ -37513,6 +37550,7 @@ void Gui_ctor(void)
     me->bot_hold        = false;
     me->face_painted    = false;
     me->off_mode        = GUI_OFF_IDLE;
+    me->off_no          = (uint8_t)KGUI_OFF_NO_NONE;
     me->off_pm          = 0U;
     me->off_t0          = 0U;
     me->pile_key        = 0U;
@@ -38967,11 +39005,6 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             bool const charging = ((uint8_t)KDRV_BQ_CHRG_PRE == p->charging)
                                   || ((uint8_t)KDRV_BQ_CHRG_FAST == p->charging);
             bool const done = ((uint8_t)KDRV_BQ_CHRG_DONE == p->charging);
-            /* What the Battery sheet's rows are SHAPED by, read before the
-             * copies below move it: the word on the flow row and the glyph
-             * beside it. Everything else that arrives here is a number. */
-            bool const    was_chg  = ((uint8_t)GUI_SET_BAT_CHG == me->bat_state);
-            bool const    was_done = me->bat_done;
             bool const    was_vbus = me->vbus;
             uint8_t const was_soc  = me->soc;
             bool const    was_5v   = me->rail_5v;
@@ -39016,7 +39049,13 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                                         p->soc_pct, t, sizeof(t)) )
                 {
                     gui_visit(me, kind, t);
+                    me->visit_charge = true;
                 }
+            }
+            if ( (!p->vbus) && ((uint8_t)GUI_VISIT_PLUG == me->pill_wait) )
+            {
+                /* The cable left before Kody said it was in. */
+                me->pill_wait = (uint8_t)GUI_VISIT_NONE;
             }
             me->power_seen = true;
             /* Charging outranks the thresholds: a cell that is filling is
@@ -39053,23 +39092,16 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             gui_battery_check(me, ((uint8_t)GUI_SET_BAT_CRIT == me->bat_state));
             if ( GUI_SHEET_BAT == me->sheet )
             {
-                /* A rebuild only when the SHAPE moved - the cable, the
-                 * charge/discharge word. The numbers themselves go in place,
-                 * because a page that rebuilt itself every two seconds would
-                 * throw the ring and the scroll away to change four digits
-                 * (gui_bat_refresh()'s whole argument). */
-                bool const same = (was_chg == charging)
-                                  && (was_done == done)
-                                  && (was_vbus == me->vbus)
-                                  && (kgui_charge_held(was_chg_state) == kgui_charge_held(chg_state));
-
-                if ( same )
+                /* A rebuild only when the words moved. The figures go in
+                 * place: a page built again every two seconds would throw
+                 * the ring and the scroll away to change two digits. */
+                if ( gui_bat_words_moved(me) )
                 {
-                    gui_bat_refresh(me);
+                    gui_sheet_refill(me);
                 }
                 else
                 {
-                    gui_sheet_refill(me);
+                    gui_bat_refresh(me);
                 }
             }
             else if ( (GUI_SHEET_MORE == me->sheet)
@@ -39097,6 +39129,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                  * in decides whether the board can actually stop when the
                  * button is pressed. Plugging in while the question is on
                  * the glass changes the answer, so the note has to follow. */
+                me->off_no = (uint8_t)KGUI_OFF_NO_NONE;
                 gui_sheet_refill(me);
             }
             else if ( (GUI_SHEET_BATTERY == me->sheet) && me->vbus )
@@ -39104,11 +39137,6 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 /* The critical card asked for the cable, and here it is. */
                 KLOG_N(TAG, "battery: the cable is in; the critical card closes");
                 gui_sheet_close(me);
-            }
-            else if ( (GUI_SHEET_BATTERY == me->sheet) && (was_soc != me->soc) )
-            {
-                /* The critical card says the charge. */
-                gui_sheet_refill(me);
             }
             else if ( (GUI_SHEET_UPDATE == me->sheet)
                      && (kgui_osrel_power_ok(was_soc, was_vbus)
