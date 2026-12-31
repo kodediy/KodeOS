@@ -75,7 +75,7 @@ void test_a_plug_that_finds_a_charge_says_so_at_once(void)
 
     TEST_ASSERT_TRUE(kgui_charge_notice(KGUI_CHARGE_NO_CABLE, KGUI_CHARGE_ON, true, &owed, 42U,
                                         s_words, sizeof(s_words)));
-    TEST_ASSERT_EQUAL_STRING("Charging, 42 %", s_words);
+    TEST_ASSERT_EQUAL_STRING("Charging, 42%", s_words);
     TEST_ASSERT_FALSE(owed);
 }
 
@@ -98,7 +98,7 @@ void test_a_plug_that_sees_nothing_waits_one_reading(void)
     TEST_ASSERT_TRUE(owed);
     TEST_ASSERT_TRUE(kgui_charge_notice(KGUI_CHARGE_IDLE, KGUI_CHARGE_ON, false, &owed, 42U,
                                         s_words, sizeof(s_words)));
-    TEST_ASSERT_EQUAL_STRING("Charging, 42 %", s_words);
+    TEST_ASSERT_EQUAL_STRING("Charging, 42%", s_words);
     TEST_ASSERT_FALSE(owed);
 }
 
