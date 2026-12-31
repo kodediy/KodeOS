@@ -3141,7 +3141,6 @@ typedef struct {
     uint32_t fault_kody_ms;  /**< When the play began. */
 #if CONFIG_KODEOS_DUMP_HTTP
     bool     fault_offer;    /**< The card rose offering to send the report (KGUI_FAULT_RISE_SEND), kept while it is up. */
-    bool     fault_kody_on;  /**< Kody stood in the notice's band: the send's faces keep him as he stands. */
     uint32_t fault_face_ms;  /**< When the card took its face: the send's guard and the sent card's stay count from here. */
     uint8_t  fault_why;      /**< kgui_fault_send_t: how the last send ended, for the failure face. */
     bool     fault_dump_read;/**< The dump in flash was looked at, once this boot. */
@@ -3632,6 +3631,9 @@ static void gui_fault_report_answer(Gui * const me, NetDumpRspEvt const * const 
 static void gui_fault_info(Gui const * const me);
 static void gui_update_fill(Gui * const me);
 static void gui_update_act(Gui * const me);
+static void gui_ask_card(Gui * const me, const char *title, const char *line,
+                         const char *leave, const char *act, GuiActRole role);
+static void gui_tell_card(Gui * const me, const char *title, const char *line);
 static kgui_osrel_glass_t gui_update_glass(Gui const * const me);
 static bool gui_c5_holds_os(Gui const * const me);
 static void gui_c5_ask(Gui * const me, const char *why);
@@ -15017,8 +15019,9 @@ static int8_t gui_stopped_row(Gui const * const me)
 /**
  * @brief Write the screen of an app that stopped: who, why, and Run again.
  *
- * The protagonist wears the app's face and the screen says "<app> Stopped";
- * the detail says why in one line. kodeOS is already back when the card
+ * The protagonist wears the app's face, or the disc of an app that is not
+ * known, and the title says "<app> stopped";
+ * the line under it says why. kodeOS is already back when the card
  * rises, so it says nothing of how to come back. The button is there only
  * when the app is in the list,
  * since the launch is the launcher's: with the list incomplete the card is
@@ -15030,7 +15033,8 @@ static void gui_stopped_fill(Gui * const me)
 {
     int8_t const row   = gui_stopped_row(me);
     const char  *label = KGUI_STOPPED_ANON;
-    char         detail[GUI_SYS_DETAIL_MAX];
+    const char  *why   = kgui_stopped_reason((int)me->back_end);
+    char         title[GUI_SYS_DETAIL_MAX];
 
     me->sheet_locked = false;
     me->sheet_row    = row;
@@ -15045,20 +15049,17 @@ static void gui_stopped_fill(Gui * const me)
     }
     else
     {
-        /* The bad news in the error colour. */
-        kgui_sys_glyph(&me->sys, &kui_glyph_x_30, KUI_COLOR_DANGER);
+        kgui_sys_app(&me->sys, NULL);
     }
-    gui_lines_join(detail, sizeof(detail), kgui_stopped_reason((int)me->back_end),
-                   NULL, NULL);
-    kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, label, KGUI_STOPPED_SUB, detail);
+    (void)snprintf(title, sizeof(title), "%s " KGUI_STOPPED_SUB, label);
     if ( 0 <= row )
     {
-        gui_sheet_pair(me, KGUI_CARD_CLOSE, GUI_ACT_NEUTRAL, KGUI_STOPPED_AGAIN, GUI_ACT_PRIMARY, false);
+        gui_ask_card(me, title, why, KGUI_CARD_CLOSE, KGUI_STOPPED_AGAIN, GUI_ACT_PRIMARY);
     }
     else
     {
         /* There is nothing to run again. */
-        gui_sheet_action(me, KGUI_CARD_OK, GUI_ACT_PRIMARY);
+        gui_tell_card(me, title, why);
     }
 }
 
@@ -27838,7 +27839,7 @@ static void gui_fault_kody_still(Gui * const me)
 
 /**
  * @brief Kody on the notice stands still KGUI_FAULT_HOLD_MS after his play
- *        began, with the X on the glass, and at once when the card is gone.
+ *        began, and at once when the card is gone.
  *
  * Counted on the tick: no timer of its own.
  *
@@ -27905,29 +27906,6 @@ static bool gui_fault_kody_play(Gui * const me, const kui_kody_anim_t *anim)
 }
 
 #if CONFIG_KODEOS_DUMP_HTTP
-#define GUI_FAULT_AIR          8    /**< The least black between the lowest row of a pair's words and the pair's focus ring. */
-#define GUI_FAULT_BODY_LINE    34   /**< A line of kui_font_body, the report line's and the why's face, in pixels. */
-#define GUI_FAULT_ASK_LINE     49   /**< A line of kui_font_display_40, the failure's title's face, in pixels. */
-#define GUI_FAULT_REPORT_LINES 2    /**< The lines the report's line takes in KGUI_SYS_TEXT_W. */
-#define GUI_FAULT_WORDS_H      (KGUI_SYS_TEXT_STEP_NAME + KGUI_SYS_TEXT_STEP_SECOND \
-                                + (GUI_FAULT_REPORT_LINES * GUI_FAULT_BODY_LINE)) /**< The notice's words with the report's line. */
-#define GUI_FAULT_UNSENT_H     ((KGUI_SYS_ASK_TITLE_N * GUI_FAULT_ASK_LINE) + KGUI_SYS_ASK_GAP \
-                                + GUI_FAULT_BODY_LINE) /**< The failure's words: two lines of title, the why in one. */
-#define GUI_FAULT_ROOM_END     (KGUI_SYS_BAND_PILL_Y - KGUI_SYS_PILL_RING - GUI_FAULT_AIR) /**< With Kody, where the words over a pair end: GUI_FAULT_AIR above its focus ring. */
-#define GUI_FAULT_ROOM_TOP     (GUI_FAULT_ROOM_END - GUI_FAULT_WORDS_H) /**< ...and where they begin: as high as the notice's tallest words need. */
-
-_Static_assert(GUI_FAULT_ROOM_TOP >= KGUI_EDGE_W, "the words over a pair stand inside the edge");
-_Static_assert(GUI_FAULT_ROOM_TOP <= KGUI_SYS_BAND_ROOM_TOP, "the room over a pair is raised, never lowered");
-_Static_assert((KGUI_SYS_BAND_ROOM_TOP - KGUI_SYS_BAND_RISE
-                + ((KGUI_SYS_BAND_PILL_Y - KGUI_SYS_BAND_ROOM_TOP + GUI_FAULT_UNSENT_H) / 2)
-                + KGUI_SYS_PILL_RING + GUI_FAULT_AIR) <= KGUI_SYS_BAND_PILL_Y,
-               "with Kody, the failure's words stand over the pair with air above its focus ring");
-_Static_assert(((KGUI_SYS_ROOM_END - KGUI_SYS_ROOM_TOP - GUI_FAULT_WORDS_H) / 2)
-               >= (KGUI_SYS_PILL_RING + GUI_FAULT_AIR),
-               "with the X, air stays between the notice's words and the pair's focus ring");
-_Static_assert(((KGUI_SYS_ROOM_END - KGUI_SYS_ROOM_TOP - GUI_FAULT_UNSENT_H) / 2)
-               >= (KGUI_SYS_PILL_RING + GUI_FAULT_AIR),
-               "with the X, air stays between the failure's words and the pair's focus ring");
 _Static_assert(KGUI_FAULT_SEND_GUARD_MS > KODE_NET_GUARD_MS,
                "AO_Net answers every request it took within its own guard: the card's covers a lost answer");
 _Static_assert(KGUI_FAULT_SENT_MS >= KGUI_EDGE_DONE_MS, "\"Report sent\" stays until its edge has closed");
@@ -27940,73 +27918,53 @@ _Static_assert((uint32_t)KGUI_FAULT_SEND_NONE == (uint32_t)KDUMP_R_NONE, "the ca
 #endif
 
 /**
- * @brief Write the notice's own face: the name and the class's words over OK,
- *        over Kody in the band on the glass's lower edge; or the X with the
- *        name, the words and OK under it.
+ * @brief Write the notice's own face: kodeOS restarted, why, and OK, over
+ *        Kody in the band on the glass's lower edge.
  *
- * A card that rose offering the report (`fault_offer`) says what a report is
- * under the words, and answers with the pair OK and Send, OK on the left
- * with the focus; with Kody its words stand in a room raised to end
- * GUI_FAULT_AIR above the pair's focus ring. Kody plays the pack's fault animation once and
- * is paused with the X on the glass (gui_fault_kody_tick()). With no
+ * A card that rose offering the report (`fault_offer`) asks for it in the
+ * why's place and answers with the pair Close and Send, Close on the left
+ * with the focus. Kody plays the pack's fault animation once and
+ * is paused once he is up (gui_fault_kody_tick()). With no
  * animation - the pack has none, its file could not be read, or the built-in
- * pack is the source - or none that plays, the X in the danger colour stands
- * in his place. The edge is not drawn.
+ * pack is the source - or none that plays, the words are the whole card. The
+ * edge is not drawn.
  *
  * @param me The AO.
  */
 static void gui_fault_notice_fill(Gui * const me)
 {
     const kui_kody_anim_t * const anim   = kgui_assets_role(KUI_PACK_ROLE_FAULT);
-    const char * const            words  = kgui_fault_words(me->fault.rec.cls);
-    const char                   *look   = "the X in his place";
-    const char                   *report = NULL;
+    const char                   *line   = kgui_fault_words(me->fault.rec.cls);
+    const char                   *look   = "the words alone";
     const char                   *offer  = "OK alone";
-    int32_t                       top    = KGUI_SYS_BAND_ROOM_TOP;
-    int32_t                       end    = KGUI_SYS_BAND_PILL_Y;
     bool                          kody   = false;
+    bool                          asks   = false;
 
-#if CONFIG_KODEOS_DUMP_HTTP
-    /* The card owns the edge for the send's faces (gui_sheet_edged()): the
-     * notice's own face takes it off. */
-    kgui_ring_cancel(&me->glass);
-    kgui_ring_show(&me->glass, false);
-    if ( me->fault_offer )
-    {
-        report = KGUI_FAULT_REPORT;
-        offer  = "with Send";
-        top    = GUI_FAULT_ROOM_TOP;
-        end    = GUI_FAULT_ROOM_END;
-    }
-#endif
     if ( NULL != anim )
     {
         kody = gui_fault_kody_play(me, anim);
     }
-#if CONFIG_KODEOS_DUMP_HTTP
-    me->fault_kody_on = kody;
-#endif
     if ( kody )
     {
         look = "Kody plays";
-        kgui_sys_text(&me->sys, top, end, KGUI_FAULT_NAME, words, report);
     }
     else
     {
-        /* The bad news in the error colour, as on a Stopped card. */
-        kgui_sys_glyph(&me->sys, &kui_glyph_x_30, KUI_COLOR_DANGER);
-        kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, KGUI_FAULT_NAME,
-                      words, report);
+        /* A band with nobody in it is no protagonist. */
+        kgui_sys_clear(&me->sys);
     }
 #if CONFIG_KODEOS_DUMP_HTTP
-    if ( me->fault_offer )
+    asks = me->fault_offer;
+    if ( asks )
     {
-        gui_sheet_pair(me, KGUI_CARD_OK, GUI_ACT_NEUTRAL, KGUI_FAULT_REPORT_SEND, GUI_ACT_PRIMARY, false);
+        line  = KGUI_FAULT_REPORT;
+        offer = "with Send";
+        gui_ask_card(me, KGUI_FAULT_NAME, line, KGUI_CARD_CLOSE, KGUI_FAULT_REPORT_SEND, GUI_ACT_PRIMARY);
     }
-    else
 #endif
+    if ( !asks )
     {
-        gui_sheet_action(me, KGUI_CARD_OK, GUI_ACT_PRIMARY);
+        gui_tell_card(me, KGUI_FAULT_NAME, line);
     }
     if ( kody )
     {
@@ -28019,45 +27977,37 @@ static void gui_fault_notice_fill(Gui * const me)
 
 #if CONFIG_KODEOS_DUMP_HTTP
 /**
- * @brief Write a send's face: "Sending report..." with the edge turning,
- *        "Report sent" with the edge closing green, or why it was not sent
- *        with the pair Close and Retry.
+ * @brief Write a send's face: "Sending report" with the edge turning and
+ *        Close, "Report sent" with the edge closing green, or why it was not
+ *        sent with the pair Close and Retry, or OK alone when sending again
+ *        cannot work.
  *
- * Kody stays in the band as he stands when he stood there on the notice;
- * otherwise the X keeps his place. Sending and sent offer no pill.
+ * Kody stays on the notice: a send's faces are the words alone.
  *
  * @param me The AO.
  */
 static void gui_fault_send_fill(Gui * const me)
 {
-    kgui_fault_face_t const face    = (kgui_fault_face_t)me->fault_face;
-    kgui_fault_send_t const why     = (kgui_fault_send_t)me->fault_why;
-    const lv_obj_t         *band    = NULL;
+    kgui_fault_face_t const face = (kgui_fault_face_t)me->fault_face;
 
-    if ( me->fault_kody_on )
-    {
-        band = kgui_sys_band(&me->sys);
-    }
-    if ( NULL == band )
-    {
-        kgui_sys_glyph(&me->sys, &kui_glyph_x_30, KUI_COLOR_DANGER);
-    }
     if ( KGUI_FAULT_FACE_SENDING == face )
     {
-        gui_wait_card(me, KGUI_FAULT_SENDING, NULL, NULL);
+        gui_wait_card(me, KGUI_FAULT_SENDING, KGUI_FAULT_SENDING_LINE, KGUI_CARD_CLOSE);
     }
     else if ( KGUI_FAULT_FACE_SENT == face )
     {
         gui_done_card(me, KGUI_FAULT_SENT, NULL);
+        /* One title and nothing else: in the middle of the glass. */
+        kgui_sys_ask(&me->sys, 0, KGUI_SYS_GLASS_H, KGUI_FAULT_SENT, NULL);
+    }
+    else if ( KGUI_FAULT_FACE_ENDED == face )
+    {
+        gui_tell_card(me, KGUI_FAULT_UNSENT, NULL);
     }
     else
     {
-        gui_ask_card(me, KGUI_FAULT_UNSENT, kgui_fault_send_words((uint8_t)why),
+        gui_ask_card(me, KGUI_FAULT_UNSENT, kgui_fault_send_line(me->fault_why),
                      KGUI_CARD_CLOSE, KGUI_CARD_RETRY, GUI_ACT_PRIMARY);
-        if ( NULL != band )
-        {
-            kgui_sys_pill_at(me->sheet_card, KGUI_SYS_BAND_PILL_Y);
-        }
     }
 }
 #endif
@@ -28158,12 +28108,12 @@ static void gui_fault_face_take(Gui * const me, kgui_fault_face_t face, uint32_t
 }
 
 /**
- * @brief Send the report: the card turns to "Sending report..." and AO_Net
+ * @brief Send the report: the card turns to "Sending report" and AO_Net
  *        is asked.
  *
  * The face is posted BEFORE the request, so the answer lands behind it. A
  * request AO_Net cannot take (net_dump_request() false: no answer comes)
- * turns the card to the failure at once, "Busy. Try again", and Retry asks
+ * turns the card to the failure at once, "Busy. Try again.", and Retry asks
  * again.
  *
  * @param me The AO.
@@ -37459,7 +37409,6 @@ void Gui_ctor(void)
     me->btn_remote      = false;
 #if CONFIG_KODEOS_DUMP_HTTP
     me->fault_offer      = false;
-    me->fault_kody_on    = false;
     me->fault_face_ms    = 0U;
     me->fault_why        = (uint8_t)KGUI_FAULT_SEND_OK;
     me->fault_dump_read  = false;

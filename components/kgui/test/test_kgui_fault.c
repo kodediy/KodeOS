@@ -90,8 +90,8 @@ void test_a_byte_that_is_no_record_is_refused(void)
 
 void test_the_words_follow_the_class(void)
 {
-    TEST_ASSERT_EQUAL_STRING("It crashed", kgui_fault_words((uint8_t)KGUI_FAULT_CRASHED));
-    TEST_ASSERT_EQUAL_STRING("It stopped responding", kgui_fault_words((uint8_t)KGUI_FAULT_HUNG));
+    TEST_ASSERT_EQUAL_STRING("It crashed.", kgui_fault_words((uint8_t)KGUI_FAULT_CRASHED));
+    TEST_ASSERT_EQUAL_STRING("It stopped responding.", kgui_fault_words((uint8_t)KGUI_FAULT_HUNG));
     TEST_ASSERT_EQUAL_STRING("", kgui_fault_words((uint8_t)KGUI_FAULT_NONE));
     TEST_ASSERT_EQUAL_STRING("", kgui_fault_words(3U));
 }
@@ -303,6 +303,7 @@ void test_only_the_notice_and_its_result_yield(void)
     TEST_ASSERT_FALSE(kgui_fault_yields((uint8_t)KGUI_FAULT_FACE_SENDING));
     TEST_ASSERT_TRUE(kgui_fault_yields((uint8_t)KGUI_FAULT_FACE_SENT));
     TEST_ASSERT_TRUE(kgui_fault_yields((uint8_t)KGUI_FAULT_FACE_FAILED));
+    TEST_ASSERT_TRUE(kgui_fault_yields((uint8_t)KGUI_FAULT_FACE_ENDED));
 }
 
 void test_a_record_with_a_dump_gone_rises_with_ok_alone(void)
@@ -377,6 +378,35 @@ void test_a_sends_end_has_its_words(void)
     TEST_ASSERT_EQUAL_STRING("No answer", kgui_fault_send_words(0xFFU));
 }
 
+void test_the_failure_says_why_in_one_line(void)
+{
+    TEST_ASSERT_EQUAL_STRING("No connection.", kgui_fault_send_line((uint8_t)KGUI_FAULT_SEND_CHANNEL));
+    TEST_ASSERT_EQUAL_STRING("No connection.", kgui_fault_send_line((uint8_t)KGUI_FAULT_SEND_NO_ANSWER));
+    TEST_ASSERT_EQUAL_STRING("No connection.", kgui_fault_send_line(0xFFU));
+    TEST_ASSERT_EQUAL_STRING("Busy. Try again.", kgui_fault_send_line((uint8_t)KGUI_FAULT_SEND_BUSY));
+    TEST_ASSERT_NULL(kgui_fault_send_line((uint8_t)KGUI_FAULT_SEND_REFUSED));
+    TEST_ASSERT_NULL(kgui_fault_send_line((uint8_t)KGUI_FAULT_SEND_NONE));
+}
+
+void test_a_send_that_cannot_work_offers_no_retry(void)
+{
+    uint8_t const ends[] = { (uint8_t)KGUI_FAULT_SEND_REFUSED, (uint8_t)KGUI_FAULT_SEND_NONE };
+
+    for ( uint32_t i = 0U; i < (sizeof(ends) / sizeof(ends[0])); i++ )
+    {
+        uint8_t face = (uint8_t)KGUI_FAULT_FACE_SENDING;
+
+        TEST_ASSERT_TRUE(kgui_fault_on_answer(&face, true, ends[i]));
+        TEST_ASSERT_EQUAL_UINT8(KGUI_FAULT_FACE_ENDED, face);
+        TEST_ASSERT_EQUAL(KGUI_FAULT_DO_CLOSE,
+                          kgui_fault_press(face, true, (uint8_t)KGUI_FAULT_PILL_ANSWER, false));
+        TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING,
+                          kgui_fault_press(face, true, (uint8_t)KGUI_FAULT_PILL_LEFT, false));
+        TEST_ASSERT_EQUAL(KGUI_FAULT_STEP_STAY, kgui_fault_face_step(face, 0xFFFFFFFFU));
+        TEST_ASSERT_EQUAL_STRING("OK", kgui_fault_pill_word(face, true, (uint8_t)KGUI_FAULT_PILL_ANSWER));
+    }
+}
+
 void test_a_sending_card_takes_the_answer(void)
 {
     uint8_t face = (uint8_t)KGUI_FAULT_FACE_SENDING;
@@ -385,7 +415,7 @@ void test_a_sending_card_takes_the_answer(void)
     TEST_ASSERT_EQUAL_UINT8(KGUI_FAULT_FACE_SENT, face);
 
     face = (uint8_t)KGUI_FAULT_FACE_SENDING;
-    TEST_ASSERT_TRUE(kgui_fault_on_answer(&face, true, (uint8_t)KGUI_FAULT_SEND_REFUSED));
+    TEST_ASSERT_TRUE(kgui_fault_on_answer(&face, true, (uint8_t)KGUI_FAULT_SEND_CHANNEL));
     TEST_ASSERT_EQUAL_UINT8(KGUI_FAULT_FACE_FAILED, face);
 
     face = (uint8_t)KGUI_FAULT_FACE_SENDING;
@@ -442,7 +472,7 @@ void test_the_notice_and_the_failure_wait_for_a_person(void)
                       kgui_fault_face_step((uint8_t)KGUI_FAULT_FACE_NOTICE, 0xFFFFFFFFU));
     TEST_ASSERT_EQUAL(KGUI_FAULT_STEP_STAY,
                       kgui_fault_face_step((uint8_t)KGUI_FAULT_FACE_FAILED, 0xFFFFFFFFU));
-    TEST_ASSERT_EQUAL(KGUI_FAULT_STEP_STAY, kgui_fault_face_step(4U, 0xFFFFFFFFU));
+    TEST_ASSERT_EQUAL(KGUI_FAULT_STEP_STAY, kgui_fault_face_step(5U, 0xFFFFFFFFU));
 }
 
 /** The press on the card, as kgui_fault_press() reads it. */
@@ -528,12 +558,14 @@ void test_a_press_off_the_pills_does_nothing_elsewhere(void)
                       press(KGUI_FAULT_FACE_NOTICE, false, KGUI_FAULT_PILL_LEFT, false));
 }
 
-void test_no_pill_stands_while_the_report_goes(void)
+void test_close_leaves_the_card_while_the_report_goes(void)
 {
     TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING,
                       press(KGUI_FAULT_FACE_SENDING, true, KGUI_FAULT_PILL_LEFT, false));
-    TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING,
+    TEST_ASSERT_EQUAL(KGUI_FAULT_DO_CLOSE,
                       press(KGUI_FAULT_FACE_SENDING, true, KGUI_FAULT_PILL_ANSWER, false));
+    TEST_ASSERT_EQUAL(KGUI_FAULT_DO_CLOSE,
+                      press(KGUI_FAULT_FACE_SENDING, true, KGUI_FAULT_PILL_ANSWER, true));
     TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING,
                       press(KGUI_FAULT_FACE_SENDING, true, KGUI_FAULT_PILL_NONE, true));
 }
@@ -541,7 +573,7 @@ void test_no_pill_stands_while_the_report_goes(void)
 void test_a_face_or_pill_that_is_none_does_nothing(void)
 {
     TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING,
-                      kgui_fault_press(4U, true, (uint8_t)KGUI_FAULT_PILL_ANSWER, false));
+                      kgui_fault_press(5U, true, (uint8_t)KGUI_FAULT_PILL_ANSWER, false));
     TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING,
                       kgui_fault_press((uint8_t)KGUI_FAULT_FACE_NOTICE, true, 3U, false));
     TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING,
@@ -572,7 +604,7 @@ void test_the_pad_does_nothing_while_the_report_goes(void)
 {
     TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING, kgui_fault_pad((uint8_t)KGUI_FAULT_FACE_SENDING, false));
     TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING, kgui_fault_pad((uint8_t)KGUI_FAULT_FACE_SENDING, true));
-    TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING, kgui_fault_pad(4U, false));
+    TEST_ASSERT_EQUAL(KGUI_FAULT_DO_NOTHING, kgui_fault_pad(5U, false));
 }
 
 void test_a_pill_is_named_by_what_it_shows(void)
@@ -582,9 +614,10 @@ void test_a_pill_is_named_by_what_it_shows(void)
     uint8_t const left   = (uint8_t)KGUI_FAULT_PILL_LEFT;
     uint8_t const answer = (uint8_t)KGUI_FAULT_PILL_ANSWER;
 
-    TEST_ASSERT_EQUAL_STRING("OK", kgui_fault_pill_word(notice, true, left));
+    TEST_ASSERT_EQUAL_STRING("Close", kgui_fault_pill_word(notice, true, left));
     TEST_ASSERT_EQUAL_STRING("Send", kgui_fault_pill_word(notice, true, answer));
     TEST_ASSERT_EQUAL_STRING("OK", kgui_fault_pill_word(notice, false, answer));
+    TEST_ASSERT_EQUAL_STRING("Close", kgui_fault_pill_word((uint8_t)KGUI_FAULT_FACE_SENDING, false, answer));
     TEST_ASSERT_EQUAL_STRING("Close", kgui_fault_pill_word(failed, false, left));
     TEST_ASSERT_EQUAL_STRING("Retry", kgui_fault_pill_word(failed, false, answer));
 }
@@ -596,10 +629,10 @@ void test_no_word_where_no_pill_stands(void)
     TEST_ASSERT_NULL(kgui_fault_pill_word((uint8_t)KGUI_FAULT_FACE_NOTICE, true,
                                           (uint8_t)KGUI_FAULT_PILL_NONE));
     TEST_ASSERT_NULL(kgui_fault_pill_word((uint8_t)KGUI_FAULT_FACE_SENDING, true,
-                                          (uint8_t)KGUI_FAULT_PILL_ANSWER));
+                                          (uint8_t)KGUI_FAULT_PILL_LEFT));
     TEST_ASSERT_NULL(kgui_fault_pill_word((uint8_t)KGUI_FAULT_FACE_SENT, true,
                                           (uint8_t)KGUI_FAULT_PILL_LEFT));
-    TEST_ASSERT_NULL(kgui_fault_pill_word(4U, true, (uint8_t)KGUI_FAULT_PILL_ANSWER));
+    TEST_ASSERT_NULL(kgui_fault_pill_word(5U, true, (uint8_t)KGUI_FAULT_PILL_ANSWER));
 }
 
 int main(void)
@@ -630,6 +663,8 @@ int main(void)
     RUN_TEST(test_a_radio_not_heard_yet_is_waited_for);
     RUN_TEST(test_a_radio_heard_is_taken_as_it_is);
     RUN_TEST(test_a_sends_end_has_its_words);
+    RUN_TEST(test_the_failure_says_why_in_one_line);
+    RUN_TEST(test_a_send_that_cannot_work_offers_no_retry);
     RUN_TEST(test_a_sending_card_takes_the_answer);
     RUN_TEST(test_an_answer_with_no_sending_card_is_dropped);
     RUN_TEST(test_a_send_with_no_answer_fails_at_the_guard);
@@ -643,7 +678,7 @@ int main(void)
     RUN_TEST(test_close_leaves_the_failure_whoever_presses);
     RUN_TEST(test_the_sent_card_closes_at_any_press);
     RUN_TEST(test_a_press_off_the_pills_does_nothing_elsewhere);
-    RUN_TEST(test_no_pill_stands_while_the_report_goes);
+    RUN_TEST(test_close_leaves_the_card_while_the_report_goes);
     RUN_TEST(test_a_face_or_pill_that_is_none_does_nothing);
     RUN_TEST(test_a_person_moves_the_focus_with_the_pad);
     RUN_TEST(test_a_remote_pad_press_moves_no_focus);
