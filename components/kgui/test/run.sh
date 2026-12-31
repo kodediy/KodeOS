@@ -139,6 +139,8 @@ run_suite kgui_selftest test_kgui_selftest.c ../kgui_selftest.c
 # The cards of its steps, measured in the fonts.
 run_suite kgui_testcard -Ifont_shim test_kgui_testcard.c ../kgui_testcard.c ../kgui_card.c \
     kgui_text_px.c $fonts
+# What the rows of Settings say, measured in the font they wear.
+run_suite kgui_setrow -Ifont_shim test_kgui_setrow.c ../kgui_setrow.c kgui_text_px.c $fonts
 # Kody's line drawing at Rest is pure too.
 run_suite kgui_rest test_kgui_rest.c ../kgui_rest.c
 # What the motor does for the volume's stop and the Vibration row, and the

@@ -16,8 +16,8 @@ extern "C" {
 /**
  * @brief A length of time as the interface shows it.
  *
- * The table covers the words `off_after` offers: `1h` is "1 hour", `6h`
- * "6 hours", `24h` "1 day", `3d` "3 days", `7d` "7 days" and `never`
+ * The table covers the words `off_after` offers: `20m` is "20 min", `1h` "1 hour", `6h`
+ * "6 hours", `24h` "1 day", `7d` "7 days" and `never`
  * "Never". A word the table does not have comes back as it was given.
  *
  * @param word The value as its setting's owner says it.

@@ -214,7 +214,11 @@ static void level_paint(const char *name, int32_t pm, const lv_image_dsc_t *glyp
     }
     if ( (NULL != icon) && (lv_image_get_src(icon) != glyph) )
     {
+        /* Whatever a glyph measures, its middle stands where the others' do. */
         lv_image_set_src(icon, glyph);
+        lv_obj_set_pos(icon,
+                       KGUI_CC_LEVEL_GLYPH_X + ((KGUI_CC_LEVEL_GLYPH_PX - (int32_t)glyph->header.w) / 2),
+                       (KGUI_CC_LEVEL_H - (int32_t)glyph->header.h) / 2);
     }
     if ( NULL != fig )
     {
@@ -232,6 +236,7 @@ static void level_paint(const char *name, int32_t pm, const lv_image_dsc_t *glyp
             (void)snprintf(text, sizeof(text), "%d %%", (int)((pm + 5) / 10));
         }
         lv_obj_set_style_text_font(fig, font, LV_PART_MAIN);
+        lv_obj_set_y(fig, (KGUI_CC_LEVEL_H - lv_font_get_line_height(font)) / 2);
         lv_label_set_text(fig, text);
         kgui_text_size(&said, text, font);
         if ( (KGUI_CC_FIG_IN_X + said.x + KGUI_CC_FIG_OUT_GAP) <= fw )
@@ -669,4 +674,19 @@ void kgui_screen_settings_build(void)
     level_build(scr, "ctl_volume", KGUI_CC_VOLUME_Y, &kgui_glyph_spk3_52);
     kgui_screen_settings_level(100U);
     kgui_screen_settings_volume(100U);
+}
+
+void kgui_screen_settings_lower(bool lower)
+{
+    int32_t pad = 0;
+
+    if ( lower )
+    {
+        pad = KGUI_CC_LOWER_PX;
+    }
+    if ( (NULL != kgui_screen_settings)
+         && (pad != lv_obj_get_style_pad_top(kgui_screen_settings, LV_PART_MAIN)) )
+    {
+        lv_obj_set_style_pad_top(kgui_screen_settings, pad, LV_PART_MAIN);
+    }
 }

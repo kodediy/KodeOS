@@ -17,14 +17,7 @@
 #define VIEW_COUNT_Y   434          /**< ...and of where the run is. */
 #define VIEW_DISC      72           /**< The disc of a button or of the light. */
 #define VIEW_ART_Y     108          /**< The middle of the disc, down: clear of the title. */
-#define VIEW_PILE_X    130          /**< The battery's left. */
-#define VIEW_PILE_Y    72           /**< ...its top. */
-#define VIEW_PILE_W    142          /**< ...its width, without the terminal. */
-#define VIEW_PILE_H    80           /**< ...and its height. */
-#define VIEW_NUB_X     275          /**< The terminal's left. */
-#define VIEW_NUB_Y     99           /**< ...its top. */
-#define VIEW_NUB_W     8            /**< ...its width. */
-#define VIEW_NUB_H     26           /**< ...and its height. */
+#define VIEW_PILE_Y    72           /**< The battery's top. */
 #define VIEW_LEVEL_AT  5            /**< Where the fill stands inside the battery's line. */
 #define VIEW_LEVEL_W   48           /**< The fill, some two fifths of the battery. */
 #define VIEW_LEVEL_H   56           /**< ...its height. */
@@ -35,8 +28,9 @@
 #define VIEW_WORDS_Y   312          /**< The top of its words; lower when the circle stands there. */
 #define VIEW_WORDS_GAP 15           /**< From the circle to its words when it does. */
 #define VIEW_LINE_STEP 63           /**< From the top of its words to the line under them. */
-#define VIEW_PART_NUB   0           /**< The frame's own terminal, among the battery's children. */
-#define VIEW_PART_LEVEL 1           /**< ...and its fill. */
+#define VIEW_PART_BODY  0           /**< The body, among the children of the frame's battery. */
+#define VIEW_PART_NUB   1           /**< ...and its terminal. */
+#define VIEW_PART_LEVEL 0           /**< The fill, among the body's. */
 
 /** @brief The view's objects. */
 typedef struct {
@@ -49,7 +43,9 @@ typedef struct {
     lv_obj_t  *actions;         /**< The row of its buttons. */
     lv_obj_t  *right;           /**< The right button, or the only one. */
     lv_obj_t  *left;            /**< The left one. */
-    lv_obj_t  *nub;             /**< The battery's terminal. */
+    lv_obj_t  *pile_body;       /**< The battery's body. */
+    lv_obj_t  *pile_nub;        /**< ...its terminal. */
+    lv_obj_t  *pile_level;      /**< ...and its fill. */
     lv_obj_t  *ring;            /**< The circle to touch. */
     lv_obj_t  *words;           /**< Its words. */
     lv_obj_t  *under;           /**< ...and the line under them. */
@@ -126,38 +122,28 @@ static void view_wheel(bool on)
 }
 
 /**
- * @brief Dress the frame's battery as the view's: larger, its terminal
- *        outside it, and two fifths full.
+ * @brief Dress the frame's battery as the view's: a little lower, and two
+ *        fifths full.
  *
- * @param v    The view, its frame made.
- * @param card Where the frame stands.
- * @return true when the terminal stands.
+ * @param v The view, its frame made.
+ * @return true when the battery has its three parts.
  */
-static bool view_pile_make(view_t *v, lv_obj_t *card)
+static bool view_pile_make(view_t *v)
 {
-    lv_obj_t * const own   = lv_obj_get_child(v->sys.pile, VIEW_PART_NUB);
-    lv_obj_t * const level = lv_obj_get_child(v->sys.pile, VIEW_PART_LEVEL);
-
-    v->nub = kgui_plain(card, VIEW_NUB_X, VIEW_NUB_Y, VIEW_NUB_W, VIEW_NUB_H);
-    if ( NULL != v->nub )
+    v->pile_body = lv_obj_get_child(v->sys.pile, VIEW_PART_BODY);
+    v->pile_nub  = lv_obj_get_child(v->sys.pile, VIEW_PART_NUB);
+    if ( NULL != v->pile_body )
     {
-        lv_obj_set_style_radius(v->nub, VIEW_NUB_W / 2, LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(v->nub, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_hidden(v->nub, true);
+        v->pile_level = lv_obj_get_child(v->pile_body, VIEW_PART_LEVEL);
     }
-    lv_obj_set_pos(v->sys.pile, VIEW_PILE_X, VIEW_PILE_Y);
-    lv_obj_set_size(v->sys.pile, VIEW_PILE_W, VIEW_PILE_H);
-    if ( NULL != own )
+    lv_obj_set_y(v->sys.pile, VIEW_PILE_Y);
+    if ( NULL != v->pile_level )
     {
-        lv_obj_set_hidden(own, true);
+        lv_obj_set_pos(v->pile_level, VIEW_LEVEL_AT, VIEW_LEVEL_AT);
+        lv_obj_set_size(v->pile_level, VIEW_LEVEL_W, VIEW_LEVEL_H);
+        lv_obj_set_style_radius(v->pile_level, VIEW_LEVEL_R, LV_PART_MAIN);
     }
-    if ( NULL != level )
-    {
-        lv_obj_set_pos(level, VIEW_LEVEL_AT, VIEW_LEVEL_AT);
-        lv_obj_set_size(level, VIEW_LEVEL_W, VIEW_LEVEL_H);
-        lv_obj_set_style_radius(level, VIEW_LEVEL_R, LV_PART_MAIN);
-    }
-    return NULL != v->nub;
+    return (NULL != v->pile_level) && (NULL != v->pile_nub);
 }
 
 /**
@@ -252,7 +238,7 @@ static bool view_cards_make(view_t *v)
         v->right   = lv_obj_find_by_name(v->sheet, "btn");
         v->left    = kgui_sys_keep_make(v->sheet);
         made = (NULL != v->actions) && (NULL != v->right) && (NULL != v->left)
-               && kgui_sys_create(&v->sys, card) && view_pile_make(v, card)
+               && kgui_sys_create(&v->sys, card) && view_pile_make(v)
                && view_ring_make(v) && view_bar_make(v->screen);
     }
     if ( made )
@@ -345,7 +331,6 @@ static void view_art(view_t *v, const kgui_testcard_t *card)
 {
     lv_color_t const ink = view_ink(card->ink);
 
-    lv_obj_set_hidden(v->nub, KGUI_TESTART_PILE != card->art);
     if ( KGUI_TESTART_DISC == card->art )
     {
         kgui_sys_app(&v->sys, NULL);
@@ -356,15 +341,10 @@ static void view_art(view_t *v, const kgui_testcard_t *card)
     }
     else if ( KGUI_TESTART_PILE == card->art )
     {
-        lv_obj_t * const level = lv_obj_get_child(v->sys.pile, VIEW_PART_LEVEL);
-
         kgui_sys_pile(&v->sys);
-        lv_obj_set_style_border_color(v->sys.pile, ink, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(v->nub, ink, LV_PART_MAIN);
-        if ( NULL != level )
-        {
-            lv_obj_set_style_bg_color(level, ink, LV_PART_MAIN);
-        }
+        lv_obj_set_style_border_color(v->pile_body, ink, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(v->pile_nub, ink, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(v->pile_level, ink, LV_PART_MAIN);
     }
     else
     {

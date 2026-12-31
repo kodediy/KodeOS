@@ -26,7 +26,7 @@ void tearDown(void)
 
 void test_span_label_the_six(void)
 {
-    TEST_ASSERT_EQUAL_STRING("20 minutes", kgui_span_label("20m"));
+    TEST_ASSERT_EQUAL_STRING("20 min", kgui_span_label("20m"));
     TEST_ASSERT_EQUAL_STRING("1 hour", kgui_span_label("1h"));
     TEST_ASSERT_EQUAL_STRING("6 hours", kgui_span_label("6h"));
     TEST_ASSERT_EQUAL_STRING("1 day", kgui_span_label("24h"));

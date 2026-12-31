@@ -159,39 +159,46 @@ static void sys_prot_off(kgui_sys_t *s)
 }
 
 /**
- * @brief Make the red battery: a body with a terminal and the sliver left.
+ * @brief Make the red battery: a body with the sliver left, and its terminal
+ *        beside it, outside the body's line.
  *
  * @param card Where it stands.
- * @return The body; NULL when LVGL had no room.
+ * @return The box of the two; NULL when LVGL had no room.
  */
 static lv_obj_t *sys_pile_make(lv_obj_t *card)
 {
-    lv_obj_t * const pile = kgui_plain(card, KGUI_SYS_CENTRE_X - (KGUI_SYS_PILE_W / 2),
+    lv_obj_t * const pile = kgui_plain(card, KGUI_SYS_CENTRE_X - KGUI_SYS_PILE_LEFT,
                                        KGUI_SYS_PROT_Y - (KGUI_SYS_PILE_H / 2),
-                                       KGUI_SYS_PILE_W, KGUI_SYS_PILE_H);
+                                       KGUI_SYS_PILE_ALL_W, KGUI_SYS_PILE_H);
 
     if ( NULL != pile )
     {
-        lv_obj_t * const nub   = kgui_plain(pile, KGUI_SYS_PILE_W - KGUI_SYS_PILE_BORDER - KGUI_SYS_PILE_NUB_W
-                                            - (KGUI_SYS_PILE_BORDER / 2),
-                                            KGUI_SYS_PILE_NUB_Y, KGUI_SYS_PILE_NUB_W, KGUI_SYS_PILE_NUB_H);
-        lv_obj_t * const level = kgui_plain(pile, KGUI_SYS_PILE_LEVEL_AT, KGUI_SYS_PILE_LEVEL_AT,
-                                            KGUI_SYS_PILE_LEVEL_W, KGUI_SYS_PILE_LEVEL_H);
+        lv_obj_t * const body = kgui_plain(pile, 0, 0, KGUI_SYS_PILE_W, KGUI_SYS_PILE_H);
+        lv_obj_t * const nub  = kgui_plain(pile, KGUI_SYS_PILE_W + KGUI_SYS_PILE_NUB_GAP,
+                                           (KGUI_SYS_PILE_H - KGUI_SYS_PILE_NUB_H) / 2,
+                                           KGUI_SYS_PILE_NUB_W, KGUI_SYS_PILE_NUB_H);
 
-        lv_obj_set_style_radius(pile, KGUI_SYS_PILE_R, LV_PART_MAIN);
-        lv_obj_set_style_border_width(pile, KGUI_SYS_PILE_BORDER, LV_PART_MAIN);
-        lv_obj_set_style_border_color(pile, KUI_COLOR_DANGER, LV_PART_MAIN);
-        lv_obj_set_style_border_opa(pile, LV_OPA_COVER, LV_PART_MAIN);
+        if ( NULL != body )
+        {
+            lv_obj_t * const level = kgui_plain(body, KGUI_SYS_PILE_LEVEL_AT, KGUI_SYS_PILE_LEVEL_AT,
+                                                KGUI_SYS_PILE_LEVEL_W, KGUI_SYS_PILE_LEVEL_H);
+
+            lv_obj_set_style_radius(body, KGUI_SYS_PILE_R, LV_PART_MAIN);
+            lv_obj_set_style_border_width(body, KGUI_SYS_PILE_BORDER, LV_PART_MAIN);
+            lv_obj_set_style_border_color(body, KUI_COLOR_DANGER, LV_PART_MAIN);
+            lv_obj_set_style_border_opa(body, LV_OPA_COVER, LV_PART_MAIN);
+            if ( NULL != level )
+            {
+                lv_obj_set_style_radius(level, KGUI_SYS_PILE_LEVEL_R, LV_PART_MAIN);
+                lv_obj_set_style_bg_color(level, KUI_COLOR_DANGER, LV_PART_MAIN);
+                lv_obj_set_style_bg_opa(level, LV_OPA_COVER, LV_PART_MAIN);
+            }
+        }
         if ( NULL != nub )
         {
+            lv_obj_set_style_radius(nub, KGUI_SYS_PILE_NUB_R, LV_PART_MAIN);
             lv_obj_set_style_bg_color(nub, KUI_COLOR_DANGER, LV_PART_MAIN);
             lv_obj_set_style_bg_opa(nub, LV_OPA_COVER, LV_PART_MAIN);
-        }
-        if ( NULL != level )
-        {
-            lv_obj_set_style_radius(level, KGUI_SYS_PILE_LEVEL_R, LV_PART_MAIN);
-            lv_obj_set_style_bg_color(level, KUI_COLOR_DANGER, LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(level, LV_OPA_COVER, LV_PART_MAIN);
         }
         lv_obj_set_hidden(pile, true);
     }

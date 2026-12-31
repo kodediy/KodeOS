@@ -24,6 +24,17 @@ typedef enum {
     KGUI_CHARGE_IDLE           /**< A cable, no charge, and no reason known. */
 } kgui_charge_t;
 
+#define KGUI_CHARGE_NEAR_FULL_PCT 95U   /**< From this charge on, a cable that adds nothing is a cell that is full: the chip tops it up now and then. */
+#define KGUI_CHARGE_CELL_MIN_MV   2500U /**< Under this voltage nothing is measured: what the charger's converter reads with no cell stands below it. */
+
+/** @brief What the Battery page says under its bar. */
+typedef struct {
+    const char *title;  /**< What the cell is doing. */
+    const char *line;   /**< Why, or what to do; NULL for nothing. */
+    bool        cable;  /**< It is about the cable: the row wears the plug and not the battery. */
+    bool        full;   /**< The cell is full. */
+} kgui_charge_page_t;
+
 /**
  * @brief Read a battery reading.
  * @param vbus A good input is present.
@@ -49,6 +60,34 @@ bool kgui_charge_held(kgui_charge_t state);
  * @param cap   Bytes in @p out.
  */
 void kgui_charge_words(kgui_charge_t state, uint8_t soc, char *out, size_t cap);
+
+/**
+ * @brief Whether the charge that was read is a cell's.
+ *
+ * A gauge that measures no cell says 0 % on every reading. A charge above 0,
+ * or a charge that is running, is a cell's; so is a 0 % once a charge above it
+ * was seen, and a 0 % on battery with the voltage of a cell behind it.
+ *
+ * @param state   What the cable is doing.
+ * @param soc     The charge, percent.
+ * @param vbat_mv The cell's voltage, millivolts.
+ * @param seen    A charge above 0 % was read before.
+ * @return true when the charge can be shown.
+ */
+bool kgui_charge_read(kgui_charge_t state, uint8_t soc, uint16_t vbat_mv, bool seen);
+
+/**
+ * @brief The words of the Battery page.
+ *
+ * @param state   What the cable is doing.
+ * @param soc     The charge, percent.
+ * @param low     The charge is low, or critical.
+ * @param read    The charge is a cell's (kgui_charge_read()).
+ * @param settled The cable has been in long enough to know what it does: until
+ *                then an idle cable is not blamed.
+ * @return The words, in static strings.
+ */
+kgui_charge_page_t kgui_charge_page(kgui_charge_t state, uint8_t soc, bool low, bool read, bool settled);
 
 /**
  * @brief Whether this reading has something to say, and what.

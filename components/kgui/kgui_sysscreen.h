@@ -48,17 +48,20 @@ LV_FONT_DECLARE(kgui_font_figure_128);
 #define KGUI_SYS_TEXT_STEP_NAME   46 /**< From a card's name to its second line. */
 #define KGUI_SYS_TEXT_STEP_SECOND 40 /**< ...and from the second line to the detail. */
 #define KGUI_SYS_CODE_Y       160   /**< The top of a pairing's code. */
-#define KGUI_SYS_PILE_W       150   /**< The red battery's width. */
-#define KGUI_SYS_PILE_H       88    /**< ...and its height. */
+#define KGUI_SYS_PILE_W       142   /**< The red battery's body: its width. */
+#define KGUI_SYS_PILE_H       80    /**< ...and its height. */
 #define KGUI_SYS_PILE_BORDER  7     /**< ...and its line. */
-#define KGUI_SYS_PILE_R       18    /**< ...and its corners. */
-#define KGUI_SYS_PILE_NUB_W   8     /**< The terminal's width. */
-#define KGUI_SYS_PILE_NUB_H   22    /**< ...and its height. */
-#define KGUI_SYS_PILE_NUB_Y   26    /**< ...and where it stands in the battery. */
-#define KGUI_SYS_PILE_LEVEL_AT 6    /**< ...and where its fill stands in it: inside the line. */
-#define KGUI_SYS_PILE_LEVEL_W 14    /**< What is left in the cell: the sliver of its fill. */
-#define KGUI_SYS_PILE_LEVEL_H 62    /**< ...and its height. */
-#define KGUI_SYS_PILE_LEVEL_R 6     /**< ...and its corners. */
+#define KGUI_SYS_PILE_R       22    /**< ...and its corners. */
+#define KGUI_SYS_PILE_NUB_W   9     /**< The terminal's width: it stands outside the body. */
+#define KGUI_SYS_PILE_NUB_H   28    /**< ...and its height. */
+#define KGUI_SYS_PILE_NUB_GAP 3     /**< ...and the gap between the body and it. */
+#define KGUI_SYS_PILE_NUB_R   4     /**< ...and its corners. */
+#define KGUI_SYS_PILE_ALL_W   (KGUI_SYS_PILE_W + KGUI_SYS_PILE_NUB_GAP + KGUI_SYS_PILE_NUB_W) /**< The battery with its terminal. */
+#define KGUI_SYS_PILE_LEFT    75    /**< How far left of the glass's middle the body begins. */
+#define KGUI_SYS_PILE_LEVEL_AT 6    /**< Where its fill stands in it: inside the line. */
+#define KGUI_SYS_PILE_LEVEL_W 10    /**< What is left in the cell: the sliver of its fill. */
+#define KGUI_SYS_PILE_LEVEL_H 54    /**< ...and its height. */
+#define KGUI_SYS_PILE_LEVEL_R 5     /**< ...and its corners. */
 #define KGUI_SYS_PILL_Y       340   /**< The top of the answer pill. */
 #define KGUI_SYS_PILL_H       72    /**< ...and its height. */
 #define KGUI_SYS_PILL_RING    (KUI_RING_W + KUI_RING_GAP) /**< ...and the room its focus ring takes outside it. */

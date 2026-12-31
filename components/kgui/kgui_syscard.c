@@ -7,9 +7,12 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "kaos.h"
 #include "kode_defs.h"
+
+#define OFF_WHO_CABLE "cable:"   /**< What a refusal begins with when the cable made it. */
 
 bool kgui_stopped_is(int end)
 {
@@ -103,6 +106,22 @@ kgui_reset_left_t kgui_reset_left(uint8_t step)
             break;
     }
     return left;
+}
+
+bool kgui_sheet_sleeps(bool unasked, bool tells, bool page, bool busy)
+{
+    return unasked || tells || (page && (!busy));
+}
+
+kgui_off_no_t kgui_off_no(const char *why)
+{
+    kgui_off_no_t no = KGUI_OFF_NO_OTHER;
+
+    if ( (NULL != why) && (strncmp(why, OFF_WHO_CABLE, strlen(OFF_WHO_CABLE)) == 0) )
+    {
+        no = KGUI_OFF_NO_CABLE;
+    }
+    return no;
 }
 
 const char *kgui_reset_why(uint8_t step, uint32_t status)

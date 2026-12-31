@@ -404,6 +404,19 @@ void test_clock_every_zone_fits_its_row(void)
     }
 }
 
+/* ---- The parts, side by side ---- */
+
+void test_clock_the_parts_go_round_both_ways(void)
+{
+    TEST_ASSERT_EQUAL_INT(KGUI_CLOCK_MINUTE, kgui_clock_field_beside(KGUI_CLOCK_HOUR, 1));
+    TEST_ASSERT_EQUAL_INT(KGUI_CLOCK_DAY, kgui_clock_field_beside(KGUI_CLOCK_MINUTE, 1));
+    TEST_ASSERT_EQUAL_INT(KGUI_CLOCK_MONTH, kgui_clock_field_beside(KGUI_CLOCK_DAY, 1));
+    TEST_ASSERT_EQUAL_INT(KGUI_CLOCK_YEAR, kgui_clock_field_beside(KGUI_CLOCK_MONTH, 1));
+    TEST_ASSERT_EQUAL_INT(KGUI_CLOCK_HOUR, kgui_clock_field_beside(KGUI_CLOCK_YEAR, 1));
+    TEST_ASSERT_EQUAL_INT(KGUI_CLOCK_YEAR, kgui_clock_field_beside(KGUI_CLOCK_HOUR, -1));
+    TEST_ASSERT_EQUAL_INT(KGUI_CLOCK_HOUR, kgui_clock_field_beside(KGUI_CLOCK_MINUTE, -1));
+}
+
 /* ---- What the face asks for ---- */
 
 void test_clock_ask_one_thing_at_a_time(void)
@@ -449,6 +462,7 @@ int main(void)
     RUN_TEST(test_clock_zone_minute_does_not_touch_the_zone_in_force);
     RUN_TEST(test_clock_zone_minute_refuses_what_it_cannot_read);
     RUN_TEST(test_clock_every_zone_fits_its_row);
+    RUN_TEST(test_clock_the_parts_go_round_both_ways);
     RUN_TEST(test_clock_ask_one_thing_at_a_time);
     RUN_TEST(test_clock_ask_nothing_at_rest);
     return UNITY_END();

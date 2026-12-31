@@ -49,11 +49,28 @@ void test_scene_label_null_and_empty(void)
     TEST_ASSERT_EQUAL_STRING("", kgui_scene_label(""));
 }
 
+void test_scene_show_cleans_a_file_name(void)
+{
+    char out[24];
+
+    kgui_scene_show("my_scene_01", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("My scene 01", out);
+    kgui_scene_show("azotea", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Rooftop", out);
+    kgui_scene_show("auto", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Auto", out);
+    kgui_scene_show("mazo", out, 4U);
+    TEST_ASSERT_EQUAL_STRING("Maz", out);
+    kgui_scene_show(NULL, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("", out);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_scene_label_the_six);
     RUN_TEST(test_scene_label_unknown_shows_as_given);
     RUN_TEST(test_scene_label_null_and_empty);
+    RUN_TEST(test_scene_show_cleans_a_file_name);
     return UNITY_END();
 }
