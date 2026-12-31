@@ -57,6 +57,18 @@ static lv_obj_t *sys_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t i
 }
 
 /**
+ * @brief The top of a label whose first line stands on a baseline.
+ *
+ * @param font The label's face.
+ * @param base The baseline.
+ * @return The label's top.
+ */
+static int32_t sys_top(const lv_font_t *font, int32_t base)
+{
+    return base - ((int32_t)lv_font_get_line_height(font) - font->base_line);
+}
+
+/**
  * @brief Write a label, or take it off the glass.
  *
  * @param l    The label.
@@ -189,6 +201,7 @@ static lv_obj_t *sys_pile_make(lv_obj_t *card)
 bool kgui_sys_create(kgui_sys_t *s, lv_obj_t *card)
 {
     s->made  = false;
+    s->small = false;
     s->shown = (uint8_t)KGUI_SYS_FIGURE_NONE;
     if ( (NULL != card) && kgui_icon_make(&s->icon, card, KGUI_SYS_DISC) )
     {
@@ -225,10 +238,8 @@ bool kgui_sys_create(kgui_sys_t *s, lv_obj_t *card)
                 lv_obj_set_align(s->blank_img, LV_ALIGN_CENTER);
                 lv_label_set_text_static(s->unit, "%");
                 lv_obj_set_width(s->unit, kgui_size_content());
-                lv_obj_set_y(s->figure, KGUI_SYS_FIGURE_BASE
-                             - ((int32_t)lv_font_get_line_height(&kgui_font_figure_128) - kgui_font_figure_128.base_line));
-                lv_obj_set_y(s->unit, KGUI_SYS_FIGURE_BASE
-                             - ((int32_t)lv_font_get_line_height(&kui_font_display_40) - kui_font_display_40.base_line));
+                lv_obj_set_y(s->figure, sys_top(&kgui_font_figure_128, KGUI_SYS_FIGURE_BASE));
+                lv_obj_set_y(s->unit, sys_top(&kui_font_display_40, KGUI_SYS_FIGURE_BASE));
                 lv_label_set_long_mode(s->name, LV_LABEL_LONG_MODE_DOTS);
                 lv_obj_set_height(s->name, (int32_t)SYS_NAME_DOTS_MAX * (int32_t)lv_font_get_line_height(&kui_font_title));
                 lv_label_set_long_mode(s->second, LV_LABEL_LONG_MODE_DOTS);
@@ -258,6 +269,7 @@ void kgui_sys_clear(kgui_sys_t *s)
         sys_say(s->note, NULL);
         sys_say(s->code, NULL);
         lv_obj_set_hidden(s->unit, true);
+        kgui_sys_small(s, false);
         s->shown = (uint8_t)KGUI_SYS_FIGURE_NONE;
         kgui_sys_lift(s, 0);
     }
@@ -353,9 +365,23 @@ void kgui_sys_figure(kgui_sys_t *s, uint8_t pct)
 
         (void)snprintf(digits, sizeof(digits), "%u", (unsigned)pct);
         sys_say(s->figure, digits);
-        /* The figure alone is centred, and the "%" stands beside it: with it
-         * in the centring the number would sit off the middle. */
+        if ( s->small )
         {
+            /* The number and the "%" are centred as one. */
+            lv_point_t said;
+            lv_point_t unit;
+            int32_t    left;
+
+            kgui_text_size(&said, digits, &kui_font_code_80);
+            kgui_text_size(&unit, "%", &kui_font_display_40);
+            left = (KGUI_SYS_SMALL_GAP + unit.x) / 2;
+            lv_obj_set_x(s->figure, KGUI_SYS_TEXT_X - left);
+            lv_obj_set_x(s->unit, KGUI_SYS_CENTRE_X + (said.x / 2) + KGUI_SYS_SMALL_GAP - left);
+        }
+        else
+        {
+            /* The figure alone is centred, and the "%" stands beside it: with it
+             * in the centring the number would sit off the middle. */
             lv_point_t said;
 
             kgui_text_size(&said, digits, &kgui_font_figure_128);
@@ -374,11 +400,40 @@ void kgui_sys_note(kgui_sys_t *s, const char *text)
     }
 }
 
+void kgui_sys_small(kgui_sys_t *s, bool small)
+{
+    if ( s->made && (small != s->small) )
+    {
+        const lv_font_t *face = &kgui_font_figure_128;
+        int32_t          base = KGUI_SYS_FIGURE_BASE;
+
+        if ( small )
+        {
+            face = &kui_font_code_80;
+            base = KGUI_SYS_SMALL_BASE;
+        }
+        lv_obj_set_style_text_font(s->figure, face, LV_PART_MAIN);
+        lv_obj_set_pos(s->figure, KGUI_SYS_TEXT_X, sys_top(face, base));
+        lv_obj_set_y(s->unit, sys_top(&kui_font_display_40, base));
+        s->small = small;
+        /* The same share is written again, in its new place. */
+        s->shown = (uint8_t)KGUI_SYS_FIGURE_NONE;
+    }
+}
+
 void kgui_sys_hero(kgui_sys_t *s, const char *name, const char *second)
 {
     if ( s->made )
     {
-        lv_obj_set_y(s->name, KGUI_SYS_NAME_Y);
+        int32_t name_y   = KGUI_SYS_NAME_Y;
+        int32_t second_y = KGUI_SYS_SECOND_Y;
+
+        if ( s->small )
+        {
+            name_y   = sys_top(&kui_font_display_40, KGUI_SYS_SMALL_NAME);
+            second_y = sys_top(&kui_font_body, KGUI_SYS_SMALL_SECOND);
+        }
+        lv_obj_set_y(s->name, name_y);
         /* Under a write's figure the name is larger; any other card's is put back
          * by kgui_sys_text(). */
         lv_obj_set_style_text_font(s->name, &kui_font_display_40, LV_PART_MAIN);
@@ -387,11 +442,11 @@ void kgui_sys_hero(kgui_sys_t *s, const char *name, const char *second)
         lv_obj_set_style_text_color(s->second, KUI_COLOR_TEXT_MUTED, LV_PART_MAIN);
         if ( (NULL != name) && ('\0' != name[0]) )
         {
-            lv_obj_set_y(s->second, KGUI_SYS_SECOND_Y);
+            lv_obj_set_y(s->second, second_y);
         }
         else
         {
-            lv_obj_set_y(s->second, KGUI_SYS_NAME_Y);
+            lv_obj_set_y(s->second, name_y);
         }
         sys_say(s->second, second);
         sys_say(s->detail, NULL);
@@ -402,6 +457,7 @@ void kgui_sys_wait(kgui_sys_t *s, const char *name, const char *state)
 {
     if ( s->made )
     {
+        kgui_sys_small(s, false);
         /* What stands in the lift is written at its place less the lift. */
         kgui_sys_lift(s, KGUI_SYS_LIFT_LINE);
         kgui_sys_hero(s, name, NULL);

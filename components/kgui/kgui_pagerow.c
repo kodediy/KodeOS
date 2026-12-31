@@ -47,7 +47,9 @@ static lv_obj_t *pagerow_glyph(lv_obj_t *row, const lv_image_dsc_t *glyph, lv_co
         lv_image_set_src(img, glyph);
         lv_obj_set_style_image_recolor(img, col, LV_PART_MAIN);
         lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_pos(img, KGUI_PAGEROW_MARK_CX - (KGUI_PAGEROW_MARK_PX / 2),
+        /* Across the glass: a row with no disc begins further in. */
+        lv_obj_set_pos(img, KGUI_PAGEROW_MARK_CX - (KGUI_PAGEROW_MARK_PX / 2)
+                            - lv_obj_get_style_margin_left(row, LV_PART_MAIN),
                        (KGUI_PAGE_RAIL_ROW_H - KGUI_PAGEROW_MARK_PX) / 2);
     }
     return img;
@@ -104,7 +106,8 @@ static void pagerow_words_end(lv_obj_t const *row, const char *part, int32_t end
 
     if ( NULL != words )
     {
-        lv_obj_set_width(words, end - lv_obj_get_style_x(words, LV_PART_MAIN));
+        lv_obj_set_width(words, end - lv_obj_get_style_x(words, LV_PART_MAIN)
+                                - lv_obj_get_style_margin_left(row, LV_PART_MAIN));
     }
 }
 
@@ -196,6 +199,22 @@ void kgui_pagerow_set(lv_obj_t *row, kgui_pagerow_kind_t kind, bool on)
         {
             /* The arrow is there whatever the row says. */
         }
+    }
+}
+
+void kgui_pagerow_long_name(lv_obj_t *row)
+{
+    lv_obj_t *mark = NULL;
+
+    if ( NULL == row )
+    {
+        return;
+    }
+    mark = lv_obj_find_by_name(row, PAGEROW_MARK);
+    pagerow_words_end(row, "name", KGUI_PAGEROW_READ_END);
+    if ( NULL != mark )
+    {
+        lv_obj_set_y(mark, KGUI_PAGEROW_MARK_LOW_Y);
     }
 }
 

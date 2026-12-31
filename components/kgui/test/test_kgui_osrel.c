@@ -283,7 +283,7 @@ void test_row_words(void)
     kgui_osrel_row_text(KGUI_OSREL_ROW_NONE, NULL, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("No update on the card", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CARD, "0.1.2", text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("On the card", text);
+    TEST_ASSERT_EQUAL_STRING("0.1.2 on card", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "0.1.2", text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("0.1.2 available", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CHARGE, "0.1.2", text, sizeof(text));
@@ -305,6 +305,8 @@ void test_row_words_fit_the_longest_version_and_a_short_buffer(void)
 
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "1234.1234.1234", text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("1234.1234.1234 available", text);
+    kgui_osrel_row_text(KGUI_OSREL_ROW_CARD, "1234.1234.1234", text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("1234.1234.1234 on card", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, NULL, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING(" available", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "0.1.2", small, sizeof(small));
@@ -568,14 +570,49 @@ void test_card_words(void)
     TEST_ASSERT_EQUAL_STRING(charge, text);
     TEST_ASSERT_EQUAL_STRING("Charge to 20% or plug in.", text);
     kgui_osrel_card_body(KGUI_OSREL_CARD_OFFLINE, text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("Join Wi-Fi to update.", text);
+    TEST_ASSERT_EQUAL_STRING("Join Wi-Fi first.", text);
     kgui_osrel_card_body(KGUI_OSREL_CARD_READY, text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("A new version is ready.", text);
+    TEST_ASSERT_EQUAL_STRING("It restarts when done.", text);
     kgui_osrel_card_body(KGUI_OSREL_CARD_CHARGE, NULL, 0U);
 
     TEST_ASSERT_EQUAL_STRING("kodeOS", KGUI_OSREL_CARD_WORD);
     TEST_ASSERT_EQUAL_STRING("Later", KGUI_OSREL_CARD_LATER);
     TEST_ASSERT_EQUAL_STRING("Update", KGUI_OSREL_CARD_BUTTON);
+    TEST_ASSERT_EQUAL_STRING("Join", KGUI_OSREL_CARD_JOIN);
+}
+
+void test_ask_title_names_the_version_or_the_battery(void)
+{
+    char text[KGUI_OSREL_TEXT_MAX];
+
+    kgui_osrel_ask_title(KGUI_OSREL_CARD_READY, "0.1.7", text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("Update to\nkodeOS 0.1.7?", text);
+    kgui_osrel_ask_title(KGUI_OSREL_CARD_OFFLINE, "1234.1234.1234", text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("Update to\nkodeOS 1234.1234.1234?", text);
+    kgui_osrel_ask_title(KGUI_OSREL_CARD_READY, NULL, text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("Update\nkodeOS?", text);
+    kgui_osrel_ask_title(KGUI_OSREL_CARD_CHARGE, "0.1.7", text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("Battery too low", text);
+    kgui_osrel_ask_title(KGUI_OSREL_CARD_READY, "0.1.7", NULL, 0U);
+}
+
+void test_an_update_went_back_when_it_ran_and_another_version_runs(void)
+{
+    TEST_ASSERT_TRUE(kgui_osrel_went_back("0.1.7", "0.1.6", true));
+    /* It never took effect: nothing started, nothing went back. */
+    TEST_ASSERT_FALSE(kgui_osrel_went_back("0.1.7", "0.1.6", false));
+    /* The one asked for runs, however it is written. */
+    TEST_ASSERT_FALSE(kgui_osrel_went_back("0.1.7", "00.01.07", true));
+    TEST_ASSERT_FALSE(kgui_osrel_went_back("", "0.1.6", true));
+    TEST_ASSERT_FALSE(kgui_osrel_went_back(NULL, "0.1.6", true));
+}
+
+void test_the_boot_does_not_offer_what_did_not_start(void)
+{
+    TEST_ASSERT_TRUE(kgui_osrel_offer_spent("0.1.7", "0.1.7", ""));
+    TEST_ASSERT_TRUE(kgui_osrel_offer_spent("0.1.7", "", "00.01.07"));
+    TEST_ASSERT_FALSE(kgui_osrel_offer_spent("0.1.8", "0.1.7", "0.1.7"));
+    TEST_ASSERT_FALSE(kgui_osrel_offer_spent("0.1.7", NULL, NULL));
 }
 
 void test_image_kodeos_is_a_p4_image_of_the_project_that_runs(void)
@@ -689,5 +726,8 @@ int main(void)
     RUN_TEST(test_may_rise_waits_for_each_thing_that_holds_the_glass);
     RUN_TEST(test_card_button_follows_the_network_then_the_battery);
     RUN_TEST(test_card_words);
+    RUN_TEST(test_ask_title_names_the_version_or_the_battery);
+    RUN_TEST(test_an_update_went_back_when_it_ran_and_another_version_runs);
+    RUN_TEST(test_the_boot_does_not_offer_what_did_not_start);
     return UNITY_END();
 }

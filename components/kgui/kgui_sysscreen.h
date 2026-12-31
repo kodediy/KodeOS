@@ -32,6 +32,10 @@ LV_FONT_DECLARE(kgui_font_figure_128);
 #define KGUI_SYS_FIGURE_BASE  288   /**< The baseline of a write's figure and its "%". */
 #define KGUI_SYS_FIGURE_Y     157   /**< The top of a write's figure. */
 #define KGUI_SYS_UNIT_GAP     6     /**< Between the figure and its "%". */
+#define KGUI_SYS_SMALL_BASE   144   /**< The baseline of the small figure of a write that can be cancelled, and of its "%". */
+#define KGUI_SYS_SMALL_NAME   238   /**< ...of the name under it. */
+#define KGUI_SYS_SMALL_SECOND 287   /**< ...and of the second line. */
+#define KGUI_SYS_SMALL_GAP    10    /**< Between the small figure and its "%". */
 #define KGUI_SYS_NAME_Y       334   /**< The top of the name under a write's figure. */
 #define KGUI_SYS_SECOND_Y     384   /**< The top of the second line under it. */
 #define KGUI_SYS_TEXT_X       30    /**< The left of every line of words. */
@@ -101,6 +105,7 @@ typedef struct {
     lv_obj_t   *detail;   /**< The lines under them, three at most, the last one dotted when there is more. */
     lv_obj_t   *note;     /**< A write's small print, under its second line. */
     lv_obj_t   *band;     /**< The band Kody's player stands in. */
+    bool        small;    /**< The figure is the small one (kgui_sys_small()). */
     uint8_t     shown;    /**< The share the figure says, or KGUI_SYS_FIGURE_NONE. */
     bool        made;     /**< Every object stands. */
 } kgui_sys_t;
@@ -188,6 +193,20 @@ void kgui_sys_code(kgui_sys_t *s, const char *text);
  * @param pct 0 to 100.
  */
 void kgui_sys_figure(kgui_sys_t *s, uint8_t pct);
+
+/**
+ * @brief Choose the figure's size, and where the name and the second line
+ *        stand with it.
+ *
+ * The small one stands at the glass's top, with no protagonist, and leaves the
+ * room of the answer pill free; the number and its "%" are centred together.
+ * Called before kgui_sys_figure() and kgui_sys_hero(), which write in the size
+ * chosen. kgui_sys_clear() puts the large one back.
+ *
+ * @param s     The frame.
+ * @param small true for the small figure.
+ */
+void kgui_sys_small(kgui_sys_t *s, bool small);
 
 /**
  * @brief A write's name and second line under its figure.

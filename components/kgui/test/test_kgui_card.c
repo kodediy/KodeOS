@@ -17,7 +17,7 @@
 static const char *const s_acts[] = { "Delete", "Forget", "Reset", "Update", "Join", "Send",
                                       "Retry", "Turn off", "Run again", "Remove", "Start" };
 /** @brief ...and the left one. */
-static const char *const s_leaves[] = { "Keep", "Later", "Close" };
+static const char *const s_leaves[] = { "Keep", "Later", "Close", "Cancel" };
 
 void setUp(void)
 {

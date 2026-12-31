@@ -53,6 +53,7 @@ idf_component_register(
          "kgui_trim.c"
          "kgui_name.c"
          "kgui_welcome.c"
+         "kgui_wcard.c"
          "kgui_wface.c"
          "kgui_wifi.c"
          "kgui_syscard.c"

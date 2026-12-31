@@ -178,7 +178,7 @@ void kgui_fault_answered(kgui_fault_t *f)
 bool kgui_fault_yields(uint8_t face)
 {
     return ((uint8_t)KGUI_FAULT_FACE_NOTICE == face) || ((uint8_t)KGUI_FAULT_FACE_SENT == face)
-           || ((uint8_t)KGUI_FAULT_FACE_FAILED == face);
+           || ((uint8_t)KGUI_FAULT_FACE_FAILED == face) || ((uint8_t)KGUI_FAULT_FACE_ENDED == face);
 }
 
 #if CONFIG_KODEOS_DUMP_HTTP
@@ -216,6 +216,35 @@ const char *kgui_fault_send_words(uint8_t result)
     return words;
 }
 
+/**
+ * @brief Whether sending the report again can end another way.
+ * @param result A kgui_fault_send_t.
+ * @return false when the service refused it or there is none to send.
+ */
+static bool fault_send_again(uint8_t result)
+{
+    return ((uint8_t)KGUI_FAULT_SEND_REFUSED != result) && ((uint8_t)KGUI_FAULT_SEND_NONE != result);
+}
+
+const char *kgui_fault_send_line(uint8_t result)
+{
+    const char *line = KGUI_WHY_NETWORK;
+
+    if ( !fault_send_again(result) )
+    {
+        line = NULL;
+    }
+    else if ( (uint8_t)KGUI_FAULT_SEND_BUSY == result )
+    {
+        line = KGUI_WHY_BUSY;
+    }
+    else
+    {
+        /* No channel, or no answer. */
+    }
+    return line;
+}
+
 bool kgui_fault_on_answer(uint8_t *face, bool card_up, uint8_t result)
 {
     bool const taken = (NULL != face) && card_up && ((uint8_t)KGUI_FAULT_FACE_SENDING == *face);
@@ -225,6 +254,10 @@ bool kgui_fault_on_answer(uint8_t *face, bool card_up, uint8_t result)
         if ( (uint8_t)KGUI_FAULT_SEND_OK == result )
         {
             *face = (uint8_t)KGUI_FAULT_FACE_SENT;
+        }
+        else if ( !fault_send_again(result) )
+        {
+            *face = (uint8_t)KGUI_FAULT_FACE_ENDED;
         }
         else
         {
@@ -319,9 +352,17 @@ kgui_fault_do_t kgui_fault_press(uint8_t face, bool offer, uint8_t pill, bool re
             /* Off the pills. */
         }
     }
+    else if ( ((uint8_t)KGUI_FAULT_FACE_SENDING == face) || ((uint8_t)KGUI_FAULT_FACE_ENDED == face) )
+    {
+        /* One pill: Close while the report goes, OK when it cannot go. */
+        if ( (uint8_t)KGUI_FAULT_PILL_ANSWER == pill )
+        {
+            act = KGUI_FAULT_DO_CLOSE;
+        }
+    }
     else
     {
-        /* Sending, or no face: no pill stands. */
+        /* No face: no pill stands. */
     }
     return act;
 }
@@ -347,7 +388,7 @@ kgui_fault_do_t kgui_fault_pad(uint8_t face, bool remote)
     }
     else
     {
-        /* Sending, or no face: the pad has nothing to move. */
+        /* One pill, or no face: the pad has nothing to move. */
     }
     return act;
 }
@@ -371,7 +412,7 @@ const char *kgui_fault_pill_word(uint8_t face, bool offer, uint8_t pill)
         }
         else if ( ((uint8_t)KGUI_FAULT_PILL_LEFT == pill) && offer )
         {
-            word = KGUI_CARD_OK;
+            word = KGUI_CARD_CLOSE;
         }
         else
         {
@@ -393,9 +434,17 @@ const char *kgui_fault_pill_word(uint8_t face, bool offer, uint8_t pill)
             /* Off the pills. */
         }
     }
+    else if ( ((uint8_t)KGUI_FAULT_FACE_SENDING == face) && ((uint8_t)KGUI_FAULT_PILL_ANSWER == pill) )
+    {
+        word = KGUI_CARD_CLOSE;
+    }
+    else if ( ((uint8_t)KGUI_FAULT_FACE_ENDED == face) && ((uint8_t)KGUI_FAULT_PILL_ANSWER == pill) )
+    {
+        word = KGUI_CARD_OK;
+    }
     else
     {
-        /* Sending or sent: no pill stands. */
+        /* Sent, or off the pill: none stands there. */
     }
     return word;
 }

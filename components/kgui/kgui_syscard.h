@@ -22,14 +22,23 @@ extern "C" {
 #define KGUI_CARD_RETRY        "Retry"                  /**< ...and its right pill: the request is made again. */
 #define KGUI_CARD_BUSY         "Busy. Try again"        /**< What a request says when its owner had no room for it, on a card or a hint. */
 
+/* ---- Why something could not be done: a failure card's one line ------------- */
+
+#define KGUI_WHY_SPACE         "Not enough space."      /**< The media or the flash has no room. */
+#define KGUI_WHY_NETWORK       "No connection."         /**< The network is down or did not answer. */
+#define KGUI_WHY_DAMAGED       "The file is damaged."   /**< The file does not read as what it says it is. */
+#define KGUI_WHY_DEVICE        "Made for another device." /**< The image is another chip's. */
+#define KGUI_WHY_POWER         "Battery too low."       /**< There is not the charge to do it. */
+#define KGUI_WHY_BUSY          "Busy. Try again."       /**< Its owner was taken by other work. */
+
 /* ---- The app that stopped -------------------------------------------------- */
 
 #define KGUI_STOPPED_ANON      "An app"                 /**< The name when the app is not known. */
-#define KGUI_STOPPED_SUB       "Stopped"                /**< Under the app's name, as its second line. */
+#define KGUI_STOPPED_SUB       "stopped"                /**< After the app's name, in the title. */
 #define KGUI_STOPPED_AGAIN     "Run again"              /**< The card's right button. */
-#define KGUI_STOPPED_CRASHED   "It crashed"             /**< Why, after a panic. */
-#define KGUI_STOPPED_HUNG      "It stopped responding"  /**< Why, after a watchdog. */
-#define KGUI_STOPPED_BROWNOUT  "The battery dipped"     /**< Why, after a brownout. */
+#define KGUI_STOPPED_CRASHED   "It crashed."            /**< Why, after a panic. */
+#define KGUI_STOPPED_HUNG      "It stopped responding." /**< Why, after a watchdog. */
+#define KGUI_STOPPED_BROWNOUT  "It lost power."         /**< Why, after a brownout. */
 
 /**
  * @brief Whether the way an app ended raises the "stopped" card.
@@ -53,17 +62,18 @@ const char *kgui_stopped_reason(int end);
 
 /* ---- kodeOS's own fault ---------------------------------------------------- */
 
-#define KGUI_FAULT_NAME        "kodeOS restarted"       /**< The fault notice's name; its second line is the Stopped card's why. */
+#define KGUI_FAULT_NAME        "kodeOS restarted"       /**< The fault notice's title; the line under it is the Stopped card's why. */
 #if CONFIG_KODEOS_DUMP_HTTP
-#define KGUI_FAULT_REPORT      "A report is a copy of kodeOS's memory." /**< The notice's line when it offers to send the report: two lines of the body face. */
-#define KGUI_FAULT_REPORT_SEND "Send"                   /**< The notice's right pill, beside OK: it sends the report. */
-#define KGUI_FAULT_SENDING     "Sending report..."      /**< The card while the report goes. */
+#define KGUI_FAULT_REPORT      "Send a report to Kode?" /**< The notice's line when it offers to send the report. */
+#define KGUI_FAULT_REPORT_SEND "Send"                   /**< The notice's right pill, beside Close: it sends the report. */
+#define KGUI_FAULT_SENDING     "Sending report"         /**< The card while the report goes. */
+#define KGUI_FAULT_SENDING_LINE "You can close this."   /**< ...and the line under it. */
 #define KGUI_FAULT_SENT        "Report sent"            /**< ...once the service has it. */
 #define KGUI_FAULT_UNSENT      "Couldn't send the report" /**< The failure's title. */
-#define KGUI_FAULT_WHY_REFUSED "The service refused it" /**< Why: the service answered something else. */
-#define KGUI_FAULT_WHY_NO_ANSWER "No answer"            /**< Why: no answer came. */
-#define KGUI_FAULT_WHY_CHANNEL "No connection"          /**< Why: the channel is down or names no link for reports. */
-#define KGUI_FAULT_WHY_NONE    "Nothing to send"        /**< Why: no dump of a kodeOS image is in flash. */
+#define KGUI_FAULT_WHY_REFUSED "The service refused it" /**< In the log: the service answered something else. */
+#define KGUI_FAULT_WHY_NO_ANSWER "No answer"            /**< In the log: no answer came. */
+#define KGUI_FAULT_WHY_CHANNEL "No connection"          /**< In the log: the channel is down or names no link for reports. */
+#define KGUI_FAULT_WHY_NONE    "Nothing to send"        /**< In the log: no dump of a kodeOS image is in flash. */
 #endif
 
 /* ---- The battery ----------------------------------------------------------- */

@@ -15,6 +15,7 @@
 #define DT_BYTES_MB    (1024U * 1024U)        /**< Bytes in a MB. */
 #define DT_TENTHS      10U                    /**< Tenths in a whole. */
 #define DT_SEP         " \xC2\xB7 "           /**< Between the version and the category: a middle dot, one line in the caption face. */
+#define DT_FILE_TAIL   ".bin"                 /**< An app file's ending. */
 #define DT_RM_LEFT     "Couldn't delete it all" /**< A Remove that left a file or a folder behind. */
 #define DT_RM_WHOLE    "Couldn't delete it"   /**< A Remove that took nothing. */
 #define DT_RM_FILES    "Some files are left." /**< The card's sentence for one that left something. */
@@ -164,6 +165,68 @@ void kgui_dtext_meta(const char *category, const char *version, const char *size
     dtx_join(out, cap, cat);
     dtx_join(out, cap, shown);
     dtx_join(out, cap, size);
+}
+
+bool kgui_dtext_internal(const char *name)
+{
+    bool internal = (NULL != name) && ('\0' != name[0]);
+
+    for ( size_t i = 0U; internal && ('\0' != name[i]); ++i )
+    {
+        internal = (' ' != name[i]) && !(('A' <= name[i]) && ('Z' >= name[i]));
+    }
+    return internal;
+}
+
+void kgui_dtext_name(const char *raw, char *out, size_t cap)
+{
+    size_t used = 0U;
+    size_t len  = 0U;
+    bool   gap  = false;
+
+    if ( 0U == cap )
+    {
+        return;
+    }
+    if ( NULL != raw )
+    {
+        size_t const tail = sizeof(DT_FILE_TAIL) - 1U;
+
+        len = strlen(raw);
+        if ( (tail < len) && (0 == strcmp(&raw[len - tail], DT_FILE_TAIL)) )
+        {
+            len -= tail;
+        }
+    }
+    for ( size_t i = 0U; len > i; ++i )
+    {
+        char const c = raw[i];
+
+        if ( ('_' == c) || ('-' == c) || (' ' == c) )
+        {
+            /* Written before the next letter: none stands at either end. */
+            gap = (0U != used);
+        }
+        else
+        {
+            if ( gap && ((cap - 1U) > used) )
+            {
+                out[used] = ' ';
+                ++used;
+            }
+            gap = false;
+            if ( (cap - 1U) > used )
+            {
+                out[used] = c;
+                ++used;
+            }
+        }
+    }
+    out[used] = '\0';
+    if ( ('a' <= out[0]) && ('z' >= out[0]) )
+    {
+        out[0] = (char)(out[0] - 'a' + 'A');
+    }
 }
 
 void kgui_dtext_meta_fit(const char *category, const char *version, const char *size,

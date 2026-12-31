@@ -25,7 +25,7 @@ extern "C" {
 /* ---- The numbers of the notice ----------------------------------------------- */
 
 #define KGUI_FAULT_NET_WAIT_MS   30000U  /**< The most the card waits for the channel since it became due, in milliseconds. */
-#define KGUI_FAULT_HOLD_MS        1200U  /**< After the play, when Kody is paused: frame 36 of 72, up with the X, in milliseconds. */
+#define KGUI_FAULT_HOLD_MS         600U  /**< After the play, when Kody is paused: frame 18 of 72, up and before the X the pack draws beside him, in milliseconds. */
 #define KGUI_FAULT_KODY_WAIT_MS   5000U  /**< The most the card waits for the pack's fault animation to be read since it became due, in milliseconds. */
 #if CONFIG_KODEOS_DUMP_HTTP
 #define KGUI_FAULT_SENT_MS        1500U  /**< How long "Report sent" stays before the card leaves, in milliseconds. */
@@ -138,9 +138,10 @@ void kgui_fault_net_unheard(kgui_fault_net_t *n, bool wifi_heard, bool chan_hear
 /** @brief What the card shows. */
 typedef enum {
     KGUI_FAULT_FACE_NOTICE = 0,  /**< The notice: OK, and Send when offered. */
-    KGUI_FAULT_FACE_SENDING,     /**< "Sending report...", the edge spinning. */
+    KGUI_FAULT_FACE_SENDING,     /**< "Sending report", the edge spinning and Close. */
     KGUI_FAULT_FACE_SENT,        /**< "Report sent", the edge closed green. */
-    KGUI_FAULT_FACE_FAILED       /**< "Couldn't send the report", Close and Retry. */
+    KGUI_FAULT_FACE_FAILED,      /**< "Couldn't send the report", Close and Retry. */
+    KGUI_FAULT_FACE_ENDED        /**< "Couldn't send the report" and sending again cannot work: OK alone. */
 } kgui_fault_face_t;
 
 #if CONFIG_KODEOS_DUMP_HTTP
@@ -163,18 +164,18 @@ typedef enum {
 
 /** @brief Where on the card a press landed. */
 typedef enum {
-    KGUI_FAULT_PILL_LEFT = 0,   /**< The left pill of a pair: OK beside Send, Close beside Retry. */
-    KGUI_FAULT_PILL_ANSWER,     /**< The answer pill: the notice's one OK, Send, or Retry. */
+    KGUI_FAULT_PILL_LEFT = 0,   /**< The left pill of a pair: Close, beside Send or Retry. */
+    KGUI_FAULT_PILL_ANSWER,     /**< The answer pill: Send, Retry, or the one pill of a face with no pair. */
     KGUI_FAULT_PILL_NONE        /**< No pill: the glass, the pad, or TOP with no pill standing. */
 } kgui_fault_pill_t;
 
 /** @brief What a press does on the card. */
 typedef enum {
     KGUI_FAULT_DO_NOTHING = 0,  /**< Nothing: no pill stands where it landed. */
-    KGUI_FAULT_DO_ANSWER,       /**< OK: the notice is answered and the card closes. */
+    KGUI_FAULT_DO_ANSWER,       /**< OK, or Close beside Send: the notice is answered and the card closes. */
     KGUI_FAULT_DO_SEND,         /**< Send: the notice is answered and the report goes. */
     KGUI_FAULT_DO_RETRY,        /**< Retry: the report goes again. */
-    KGUI_FAULT_DO_CLOSE,        /**< Close, or any press on "Report sent": the card closes. */
+    KGUI_FAULT_DO_CLOSE,        /**< Close or OK on a send's face, or any press on "Report sent": the card closes. */
     KGUI_FAULT_DO_REFUSED,      /**< Send or Retry pressed by a remote line: the card stays. */
     KGUI_FAULT_DO_FOCUS,        /**< A pad press: the focus moves between the pair as on any card. */
     KGUI_FAULT_DO_STILL         /**< A pad press by a remote line: no focus moves and no ring shows. */
@@ -231,14 +232,14 @@ void kgui_fault_answered(kgui_fault_t *f);
 /**
  * @brief Whether Rest and the auto-lock may take the card down.
  * @param face A kgui_fault_face_t.
- * @return true for the notice, the sent card and the failure card; false
+ * @return true for the notice, the sent card and the two failure cards; false
  *         while a send runs and for any other value.
  */
 bool kgui_fault_yields(uint8_t face);
 
 #if CONFIG_KODEOS_DUMP_HTTP
 /**
- * @brief The card's words for how a send ended.
+ * @brief How a send ended, in words, for the log.
  * @param result A kgui_fault_send_t.
  * @return "Report sent" for OK; the one line of why for the rest: "The service
  *         refused it", "No answer", "Busy. Try again", "No connection",
@@ -247,10 +248,20 @@ bool kgui_fault_yields(uint8_t face);
 const char *kgui_fault_send_words(uint8_t result);
 
 /**
+ * @brief The failure card's line of why.
+ * @param result A kgui_fault_send_t.
+ * @return KGUI_WHY_BUSY for a network taken by other work; NULL, no line, for
+ *         an end that sending again cannot change; KGUI_WHY_NETWORK for the
+ *         rest.
+ */
+const char *kgui_fault_send_line(uint8_t result);
+
+/**
  * @brief What the card does with AO_Net's answer to a send.
  *
  * Only the card on the glass with the sending face takes it: OK turns it to
- * the sent face, anything else to the failure face. Any other face, or no
+ * the sent face, an end that sending again cannot change to the failure with
+ * OK alone, anything else to the failure with Retry. Any other face, or no
  * card, leaves @p face as it was.
  *
  * @param face    The card's face, a kgui_fault_face_t; receives the new one.
@@ -268,13 +279,14 @@ bool kgui_fault_on_answer(uint8_t *face, bool card_up, uint8_t result);
  * Nothing leaves the board without a person's press: Send and Retry pressed
  * by a remote line (a console line from the Kode channel or a scheduled
  * entry) are refused, and the card stays as it is. OK and Close answer any
- * press. On the notice the left pill is OK and the answer pill Send when the
- * send is offered, OK alone when not; on the failure they are Close and
- * Retry. "Report sent" closes at any press; while the report goes no pill
- * stands.
+ * press. On the notice the left pill is Close and the answer pill Send when
+ * the send is offered, OK alone when not; on the failure they are Close and
+ * Retry, or OK alone when sending again cannot work. "Report sent" closes at
+ * any press; while the report goes the one pill is Close, and the send goes
+ * on without the card.
  *
  * @param face   A kgui_fault_face_t.
- * @param offer  The notice offers the send (a pair, OK and Send).
+ * @param offer  The notice offers the send (a pair, Close and Send).
  * @param pill   A kgui_fault_pill_t.
  * @param remote A remote line made the press.
  * @return What the press does; KGUI_FAULT_DO_NOTHING for any other face or
@@ -298,7 +310,7 @@ kgui_fault_step_t kgui_fault_face_step(uint8_t face, uint32_t since_ms);
  * @brief What a press of the pad (up, down, left or right) does on the card.
  *
  * A remote line moves no focus: otherwise it could put the focus on Send, and
- * the person's next TOP, meant as OK, would send the report. "Report sent"
+ * the person's next TOP, meant as Close, would send the report. "Report sent"
  * closes at any press; while the report goes the pad does nothing.
  *
  * @param face   A kgui_fault_face_t.
@@ -312,7 +324,7 @@ kgui_fault_do_t kgui_fault_pad(uint8_t face, bool remote);
 /**
  * @brief The word a pill shows, for the log.
  * @param face  A kgui_fault_face_t.
- * @param offer The notice offers the send (a pair, OK and Send).
+ * @param offer The notice offers the send (a pair, Close and Send).
  * @param pill  A kgui_fault_pill_t.
  * @return "OK", "Send", "Close" or "Retry"; NULL where no pill stands.
  */

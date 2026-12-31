@@ -19,8 +19,6 @@ extern "C" {
 #define KGUI_DTEXT_DELETE_BODY "It's deleted with its files." /**< The body of the question before Delete. */
 #define KGUI_DTEXT_DELETE      "Delete"                       /**< The details' red pill and the question's. */
 #define KGUI_DTEXT_KEEP        "Keep"                         /**< The question's left pill: nothing is done. */
-#define KGUI_DTEXT_LOSE_BODY   "There's no copy on the microSD card." /**< The body of the question before an app makes room for another. */
-#define KGUI_DTEXT_REMOVE      "Remove"                       /**< ...and its red pill. */
 #define KGUI_DTEXT_GONE_LINE   "It's no longer in Apps."      /**< The body of the details of an app that has left the list. */
 
 #define KGUI_DTEXT_TITLE_MAX   64U  /**< A Delete card's title, terminator included: the longest words and a 31 character name. */
@@ -74,6 +72,30 @@ void kgui_dtext_version(const char *version, char *out, size_t cap);
  */
 void kgui_dtext_meta(const char *category, const char *version, const char *size, char *out,
                      size_t cap);
+
+/**
+ * @brief Say an internal name as a name: `kody_fight.bin` is `Kody fight`.
+ *
+ * For an app whose data folder gave no name: a `.bin` at the end goes, each
+ * run of dashes, underscores and spaces is one space, and the first letter is
+ * made a capital.
+ *
+ * @param raw The project's name or the file's; NULL reads as "".
+ * @param out Receives the name, terminated; it may not be @p raw.
+ * @param cap Its size.
+ */
+void kgui_dtext_name(const char *raw, char *out, size_t cap);
+
+/**
+ * @brief Whether a name is an internal one: no capital letter and no space.
+ *
+ * A name somebody wrote for a person to read has one or the other, and stays
+ * as it was written.
+ *
+ * @param name The name; NULL is not one.
+ * @return true for a name kgui_dtext_name() should write.
+ */
+bool kgui_dtext_internal(const char *name);
 
 /**
  * @brief The same line, short enough for its room: the category goes when the

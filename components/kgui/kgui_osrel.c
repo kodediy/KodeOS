@@ -394,7 +394,7 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
     switch ( row )
     {
         case KGUI_OSREL_ROW_CARD: {
-            (void)snprintf(out, size, "On the card");
+            (void)snprintf(out, size, "%s on card", ver);
             break;
         }
         case KGUI_OSREL_ROW_AVAILABLE: {
@@ -553,6 +553,52 @@ void kgui_osrel_card_title(const char *version, char *out, size_t size)
     }
 }
 
+void kgui_osrel_ask_title(kgui_osrel_card_t card, const char *version, char *out, size_t size)
+{
+    if ( (NULL == out) || (0U == size) )
+    {
+        return;
+    }
+    if ( KGUI_OSREL_CARD_CHARGE == card )
+    {
+        (void)snprintf(out, size, "Battery too low");
+    }
+    else if ( (NULL != version) && ('\0' != version[0]) )
+    {
+        (void)snprintf(out, size, "Update to\n" KGUI_OSREL_CARD_WORD " %s?", version);
+    }
+    else
+    {
+        (void)snprintf(out, size, "Update\n" KGUI_OSREL_CARD_WORD "?");
+    }
+}
+
+/**
+ * @brief Whether two versions are the same one.
+ * @param a A version; NULL is none.
+ * @param b Another; NULL is none.
+ * @return true only when both read and no group differs.
+ */
+static bool osrel_same(const char *a, const char *b)
+{
+    uint16_t ga[KGUI_OSREL_GROUPS];
+    uint16_t gb[KGUI_OSREL_GROUPS];
+
+    return osrel_version(a, ga) && osrel_version(b, gb) && (memcmp(ga, gb, sizeof(ga)) == 0);
+}
+
+bool kgui_osrel_went_back(const char *asked, const char *running, bool ran)
+{
+    uint16_t groups[KGUI_OSREL_GROUPS];
+
+    return ran && osrel_version(asked, groups) && (!osrel_same(asked, running));
+}
+
+bool kgui_osrel_offer_spent(const char *version, const char *asked, const char *failed)
+{
+    return osrel_same(version, asked) || osrel_same(version, failed);
+}
+
 void kgui_osrel_card_body(kgui_osrel_card_t card, char *out, size_t size)
 {
     if ( (NULL == out) || (0U == size) )
@@ -561,7 +607,7 @@ void kgui_osrel_card_body(kgui_osrel_card_t card, char *out, size_t size)
     }
     if ( KGUI_OSREL_CARD_OFFLINE == card )
     {
-        (void)snprintf(out, size, "Join Wi-Fi to update.");
+        (void)snprintf(out, size, "Join Wi-Fi first.");
     }
     else if ( KGUI_OSREL_CARD_CHARGE == card )
     {

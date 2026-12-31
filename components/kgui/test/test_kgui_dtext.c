@@ -174,6 +174,38 @@ void test_dtext_remove_end_reads_what_went(void)
     TEST_ASSERT_EQUAL_INT(KGUI_REMOVE_BUSY, kgui_dtext_remove_end((uint8_t)KODE_DENIED, false, 0U));
 }
 
+void test_dtext_name_reads_as_a_name(void)
+{
+    char out[16];
+
+    kgui_dtext_name("rebound.bin", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Rebound", out);
+    kgui_dtext_name("kody_fight", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Kody fight", out);
+    kgui_dtext_name("--a-_-b c__", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("A b c", out);
+    kgui_dtext_name("Snake", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("Snake", out);
+    kgui_dtext_name("3d-view", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("3d view", out);
+    kgui_dtext_name("a_name_longer_than_it", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("A name longer t", out);
+    kgui_dtext_name(NULL, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("", out);
+    kgui_dtext_name("___", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("", out);
+}
+
+void test_dtext_internal_leaves_a_written_name_alone(void)
+{
+    TEST_ASSERT_TRUE(kgui_dtext_internal("kode_compass"));
+    TEST_ASSERT_TRUE(kgui_dtext_internal("rebound.bin"));
+    TEST_ASSERT_FALSE(kgui_dtext_internal("X-Ray"));
+    TEST_ASSERT_FALSE(kgui_dtext_internal("kody fight"));
+    TEST_ASSERT_FALSE(kgui_dtext_internal(""));
+    TEST_ASSERT_FALSE(kgui_dtext_internal(NULL));
+}
+
 void test_dtext_remove_end_of_a_whole_erase_has_no_hint(void)
 {
     TEST_ASSERT_NULL(kgui_dtext_remove_hint(KGUI_REMOVE_GONE));
@@ -215,6 +247,8 @@ int main(void)
     RUN_TEST(test_dtext_meta_fit_drops_the_category_first);
     RUN_TEST(test_dtext_name_and_words_never_pass_four_lines);
     RUN_TEST(test_dtext_remove_end_reads_what_went);
+    RUN_TEST(test_dtext_name_reads_as_a_name);
+    RUN_TEST(test_dtext_internal_leaves_a_written_name_alone);
     RUN_TEST(test_dtext_remove_end_of_a_whole_erase_has_no_hint);
     RUN_TEST(test_dtext_remove_end_says_what_went_wrong);
     return UNITY_END();
