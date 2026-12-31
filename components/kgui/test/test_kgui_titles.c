@@ -12,9 +12,11 @@
 #include "unity.h"
 
 #include "kbsp_board.h"
+#include "kode_defs.h"
 #include "kgui_backbar.h"
 #include "kgui_dtext.h"
 #include "kgui_group.h"
+#include "kgui_hint.h"
 #include "kgui_motion.h"
 #include "kgui_text_px.h"
 
@@ -112,6 +114,21 @@ void test_the_details_line_says_the_same_title(void)
     }
 }
 
+/* What a hint says fits its one line, whatever became of a Remove. */
+void test_the_ends_of_a_remove_fit_a_hint(void)
+{
+    for ( uint32_t status = 0U; UINT8_MAX >= status; ++status )
+    {
+        const char * const words = kgui_dtext_remove_end((uint8_t)status);
+
+        if ( NULL != words )
+        {
+            TEST_ASSERT_LESS_OR_EQUAL_INT32_MESSAGE(KGUI_HINT_WORDS_W,
+                                                    kgui_text_px(&kui_font_body, words), words);
+        }
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -120,5 +137,6 @@ int main(void)
     RUN_TEST(test_every_title_fits_the_narrowest_row);
     RUN_TEST(test_every_title_fits_the_page_bar);
     RUN_TEST(test_the_details_line_says_the_same_title);
+    RUN_TEST(test_the_ends_of_a_remove_fit_a_hint);
     return UNITY_END();
 }

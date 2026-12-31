@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /**
  * @file kgui_hint.h
- * @brief The hint: a few words over whatever is on the glass, in the rows of the top band.
+ * @brief The hint: a few words in a capsule at the top of the glass, in the
+ *        place of the page's title.
  */
 #ifndef KGUI_HINT_H
 #define KGUI_HINT_H
@@ -19,7 +20,20 @@ extern "C" {
 #define KGUI_HINT_ALERT_MS 4000U        /**< How long a hint that says something failed stays, in milliseconds. */
 #define KGUI_HINT_NONE     UINT32_MAX   /**< What kgui_hint_left_ms() answers while no timed hint is up. */
 
-#define KGUI_HINT_LINES_MAX  2   /**< The most lines a hint takes in the top band's rows: a third is not shown. */
+#define KGUI_HINT_WORDS_W  256   /**< The widest words a hint shows, in pixels: one line; wider ones end in dots. */
+#define KGUI_HINT_Y        10    /**< The capsule's top. */
+#define KGUI_HINT_TALL     46    /**< The capsule's height. */
+#define KGUI_HINT_PAD_X    22    /**< From the words to the capsule's ends. */
+#define KGUI_HINT_BAND_H   64    /**< The rows a title and its arrow stand in: a hint takes them whole. */
+
+/**
+ * @brief Whether the glass has a title at its top now.
+ *
+ * @return true when a hint takes the title's place, with nothing of it seen
+ *         behind; false over a glass with none, where the capsule stands
+ *         alone.
+ */
+typedef bool (*kgui_hint_title_fn)(void);
 
 /**
  * @brief Build the hint and its clock on a layer, once.
@@ -29,19 +43,20 @@ extern "C" {
  * call does nothing.
  *
  * @param parent The layer: lv_layer_top().
+ * @param titled Asked while a hint is up; NULL for a glass that never has a
+ *               title.
  * @return true when the hint stands; false when LVGL had no room for it
  *         (nothing is left half built, and every other call here then does
  *         nothing).
  */
-bool kgui_hint_create(lv_obj_t *parent);
+bool kgui_hint_create(lv_obj_t *parent, kgui_hint_title_fn titled);
 
 /**
- * @brief Give a label the hint's look: the small face in cream, centred, on
- *        a dark capsule, wrapped at a pill's width.
+ * @brief Give a label the look of words over a picture: the small face in
+ *        cream, centred, on a dark capsule, wrapped at a pill's width.
  *
- * One style, kept here and shared: the hint itself and every label that
- * reads like it - the curtain's edge label - wear the same one. The label's
- * size and place are the caller's.
+ * The curtain's edge label wears it. The label's size and place are the
+ * caller's.
  *
  * @param label The label.
  */
@@ -50,11 +65,10 @@ void kgui_hint_dress(lv_obj_t *label);
 /**
  * @brief Say in a few words why an input did nothing.
  *
- * Logged at INFO with the same words, and shown in one label over the top
- * band's rows for KGUI_HINT_MS; a second hint takes the label over and the
- * time starts again. Words that do not fit one line of the glass wrap to a
- * second, centred in the band's rows; a copy that needs more than
- * KGUI_HINT_LINES_MAX lines loses the rest.
+ * Logged at INFO with the same words, and shown on the grey of a row for
+ * KGUI_HINT_MS; a second hint takes the first one's place and the time starts
+ * again. One line: words wider than KGUI_HINT_WORDS_W end in dots. It takes
+ * no touch, so the arrow under it still goes back.
  *
  * @param words The line, a literal or a string that stays for the call.
  */
@@ -73,7 +87,7 @@ void kgui_hint_for(const char *words, uint32_t ms);
 /**
  * @brief Say in a few words that something failed.
  *
- * As kgui_hint(), with the words in the kit's red and staying
+ * As kgui_hint(), on the kit's red and staying
  * KGUI_HINT_ALERT_MS: a failure is read by somebody who was looking at the
  * keys, not at the top of the glass.
  *
@@ -94,6 +108,14 @@ void kgui_hint_alert(const char *words);
 uint32_t kgui_hint_left_ms(void);
 
 /**
+ * @brief Take the title's place or leave it, when the glass under the hint
+ *        has changed.
+ *
+ * Called on the renderer's tick; nothing while no hint is up.
+ */
+void kgui_hint_follow(void);
+
+/**
  * @brief Take the hint away, whichever it is: the timed one as well as a
  *        held one.
  *
@@ -106,7 +128,7 @@ void kgui_hint_dismiss(void);
 /**
  * @brief Say what letting go would do, until it would not.
  *
- * The words stay over the top band's rows, with no clock, until
+ * The words stay, on the grey of a row and with no clock, until
  * kgui_hint_clear() or another hint takes them away; the same words asked
  * again change nothing, and are logged once at INFO, as kgui_hint() logs.
  *

@@ -883,7 +883,7 @@ enum {
 #define GUI_KBD_PASS_FULL    "Password is full"    /**< A 64th character was refused. */
 #define GUI_KBD_NAME_FULL    "Name is full"        /**< A 33rd character of a name was refused. */
 #define GUI_KBD_NEED_PASS    "Type the password"   /**< Join with nothing typed, for a network that has a password. */
-#define GUI_KBD_SHORT_PASS   "8 characters at least" /**< Join with fewer than WPA's eight. */
+#define GUI_KBD_SHORT_PASS   "Needs 8 characters"    /**< Join with fewer than WPA's eight. */
 #define GUI_KBD_PASS_MIN     8U                    /**< WPA2 and WPA3 passwords are 8 characters at the least. */
 #define GUI_KBD_NEED_NAME    "Type the name"       /**< Next with nothing typed. */
 #define GUI_KBD_SCANNING     "Scanning, try again" /**< Join while the radio is still looking for networks: it would refuse. */
@@ -1100,7 +1100,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_WHY_REST_BOT    "bottom released"                /**< What it says of Rest asked for with the bottom button on the face. */
 #define GUI_WHY_REST_IDLE   "kody_sleep"                     /**< What it says of Rest asked for by the time without input. */
 #define GUI_WHY_REST_WOKEN  "woken and left alone"           /**< What it says of Rest asked for again by a Lock that was woken and nothing touched. */
-#define GUI_HINT_CARD_FULL  "SD card is full"                /**< What the glass says when an app's copy does not fit the card. */
+#define GUI_HINT_CARD_FULL  "microSD card is full"           /**< What the glass says when an app's copy does not fit the card. */
 #define GUI_OFF_IDLE        0U                               /**< The face's red arc is not drawn. */
 #define GUI_OFF_FILL        1U                               /**< It fills while the bottom button stays down. */
 #define GUI_OFF_EMPTY       2U                               /**< It empties after the button was let go. */
@@ -1111,7 +1111,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_PILE_KEY_SHOWN  1U                               /**< The key's bit for a cell being known. */
 #define GUI_OFF_BUTTON      "Turn off"                       /**< The Turn off card's one button. */
 #define GUI_OFF_USB_TITLE   "Unplug to turn off"                 /**< What the Turn off card says while a cable is in: it cannot turn off. */
-#define GUI_HINT_ROOM_LOST  "No answer. Try again"           /**< What it says when AO_AppMgr does not answer. */
+#define GUI_HINT_ROOM_LOST  "No answer"                      /**< What it says when AO_AppMgr does not answer. */
 #define GUI_HINT_TOO_BIG    "Too big for this Dot"           /**< What it says of an app that cannot fit the apps region. */
 #define GUI_LONG_PRESS_MS   KODE_BUTTON_HOLD_MS                  /**< A finger that stays on an app's row, or on the Wi-Fi or Bluetooth circle, this long, within KUI_GESTURE_TAP_PX of where it landed and with no claim, opens its details or its page: the time TOP held takes. */
 #define GUI_REMOVE_MARGIN_MS 5000U                               /**< What the Removing card waits past AO_AppMgr's own bound on AO_Storage. */
@@ -3831,6 +3831,7 @@ static uint32_t gui_now_us(void);
 static void gui_press_time(Gui * const me, bool pressed);
 static void gui_pass_measure(Gui * const me, uint32_t t0, bool drew);
 static bool gui_local_tm(Gui const * const me, struct tm *out);
+static bool gui_hint_over_title(void);
 static uint32_t gui_face_minute(struct tm const *t);
 static void gui_face_time_paint(Gui * const me);
 static void gui_face_tap(Gui * const me);
@@ -6103,7 +6104,7 @@ static bool ui_build(Gui * const me)
      * last child of lv_layer_top() and is drawn above the sheet's card. Not
      * fatal: kgui_hint_create() says why when it cannot, and the screens are
      * the whole product without it. */
-    (void)kgui_hint_create(lv_layer_top());
+    (void)kgui_hint_create(lv_layer_top(), &gui_hint_over_title);
 
     /* The loading line is cut at both ends by default, same as a pill's
      * label - screens/kgui_screen_loading.c's loading_label carries no width
@@ -12983,7 +12984,7 @@ static void gui_launch_installed(Gui * const me, uint8_t idx, const char *source
     if ( gui_install_deciding(me) )
     {
         KLOG_I(TAG, "launch refused: %s is being decided already", me->inst_file);
-        kgui_hint(KGUI_CARD_BUSY);
+        kgui_hint_alert(KGUI_CARD_BUSY);
         return;
     }
     if ( idx >= me->installed_count )
@@ -13082,7 +13083,7 @@ static void gui_launch_selection(Gui * const me, const char *source)
          * file to be installed all belong to the install being decided, and
          * a second Run would take them from it. */
         KLOG_I(TAG, "launch refused: %s is being decided already", me->inst_file);
-        kgui_hint(KGUI_CARD_BUSY);
+        kgui_hint_alert(KGUI_CARD_BUSY);
         return;
     }
     if ( 0 > me->sel_idx )
@@ -13552,7 +13553,7 @@ static void gui_details_act(Gui * const me, kgui_details_pill_t which, bool remo
          * the names kept for it (a card left with home does not end it), and
          * AO_AppMgr would refuse a second while it works. */
         KLOG_N(TAG, "remove: the erase of %s is still out; this one is refused", me->rm_name);
-        kgui_hint(kgui_dtext_remove_end((uint8_t)KODE_DENIED));
+        kgui_hint_alert(kgui_dtext_remove_end((uint8_t)KODE_DENIED));
     }
     else if ( GUI_SHEET_DETAILS == me->sheet )
     {
@@ -13699,7 +13700,7 @@ static void gui_remove_done(Gui * const me, uint8_t status)
         KLOG_W(TAG, "remove: the erase of %s ended with code %u after %u ms: %s",
                me->rm_name, (unsigned)status,
                (unsigned)(khal_time_ms() - me->rm_since_ms), words);
-        kgui_hint(words);
+        kgui_hint_alert(words);
     }
     gui_request_list(me);
     gui_request_installed(me);
@@ -14485,7 +14486,7 @@ static void gui_install_stop(Gui * const me, const char *hint)
 {
     KLOG_N(TAG, "install: %s is not written (%s)", me->inst_file, hint);
     gui_install_clear(me);
-    kgui_hint(hint);
+    kgui_hint_alert(hint);
 }
 
 /**
@@ -24677,7 +24678,7 @@ static void gui_wifi_leave_tick(Gui * const me)
     {
         me->leave = (uint8_t)GUI_LEAVE_NONE;
         KLOG_I(TAG, "leave of '%s': the radio did not make it", me->wifi_ssid);
-        kgui_hint(KGUI_CARD_BUSY);
+        kgui_hint_alert(KGUI_CARD_BUSY);
         gui_wifi_link_row(me);
     }
     else if ( ((uint8_t)GUI_LEAVE_OWED == me->leave) && (!me->scan_out) )
@@ -25171,7 +25172,7 @@ static void gui_kbd_go(Gui * const me)
         else
         {
             /* The pool was dry: nothing is out and nothing will answer. */
-            kgui_hint(GUI_KBD_REFUSED);
+            kgui_hint_alert(GUI_KBD_REFUSED);
         }
     }
     else
@@ -25497,7 +25498,7 @@ static void gui_wifi_chan_switch(Gui * const me)
             /* AO_Net had no room: nothing was asked. */
             KLOG_N(TAG, "the Kode channel's switch refused: AO_Net had no room");
             (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-            kgui_hint(KGUI_CARD_BUSY);
+            kgui_hint_alert(KGUI_CARD_BUSY);
         }
         else
         {
@@ -25952,7 +25953,7 @@ static void gui_ble_act(Gui * const me, uint16_t tag)
             /* AO_Radio's queue had no room: nothing was asked, so the row
              * would wait for an answer that never comes. */
             KLOG_N(TAG, "pair new device: AO_Radio is busy");
-            kgui_hint(KGUI_CARD_BUSY);
+            kgui_hint_alert(KGUI_CARD_BUSY);
         }
     }
     else if ( (uint16_t)GUI_TAG_BLE_FORGET == tag )
@@ -26011,7 +26012,7 @@ static void gui_radio_refused(const char *what)
 {
     KLOG_N(TAG, "%s refused: AO_Radio had no room", what);
     (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-    kgui_hint(KGUI_CARD_BUSY);
+    kgui_hint_alert(KGUI_CARD_BUSY);
 }
 #endif
 
@@ -36552,6 +36553,34 @@ static void gui_pass_measure(Gui * const me, uint32_t t0, bool drew)
 }
 
 /**
+ * @brief Whether what is on the glass has a title at its top, for the hint to
+ *        take its place.
+ *
+ * A settings page, the keypad, an app's details and the inside of a group
+ * have one. A card, the face, the control centre and the list of Apps have
+ * none.
+ *
+ * @return true when there is one.
+ */
+static bool gui_hint_over_title(void)
+{
+    Gui const * const me = &l_gui;
+    bool              titled;
+
+    if ( GUI_SHEET_NONE == me->sheet )
+    {
+        titled = ((uint8_t)GUI_LEVEL_GROUP == me->level)
+                 && (Q_STATE_CAST(&Gui_browsing) == me->super.super.state.fun);
+    }
+    else
+    {
+        titled = gui_sheet_is_page(me->sheet) || gui_sheet_is_details(me->sheet)
+                 || (GUI_SHEET_KEYPAD == me->sheet);
+    }
+    return titled;
+}
+
+/**
  * @brief Say on the glass that the card is full.
  *
  * AO_AppMgr skips the copy of an app that does not fit the card and says so
@@ -36563,7 +36592,7 @@ static void gui_card_full_say(Gui * const me)
 {
     me->card_full_due = false;
     KLOG_N(TAG, "the card is full: an app's copy does not fit");
-    kgui_hint(GUI_HINT_CARD_FULL);
+    kgui_hint_alert(GUI_HINT_CARD_FULL);
 }
 
 /**
@@ -36754,7 +36783,7 @@ static void gui_lp_refusal_say(Gui * const me)
 {
     me->lp_refused_due = false;
     KLOG_N(TAG, "power off refused (%s)", me->lp_refused);
-    kgui_hint(me->lp_refused);
+    kgui_hint_alert(me->lp_refused);
 }
 
 /**
@@ -38270,6 +38299,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             next = gui_list_wait(me, next);
             next = gui_meta_wait(me, next);
             next = gui_settle_wait(me, next);
+            kgui_hint_follow();
             if ( kgui_hint_left_ms() < next )
             {
                 next = kgui_hint_left_ms();

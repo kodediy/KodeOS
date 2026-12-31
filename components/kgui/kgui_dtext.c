@@ -15,9 +15,9 @@
 #define DT_BYTES_MB    (1024U * 1024U)        /**< Bytes in a MB. */
 #define DT_TENTHS      10U                    /**< Tenths in a whole. */
 #define DT_SEP         " \xC2\xB7 "           /**< Between the version and the category: a middle dot, one line in the caption face. */
-#define DT_RM_LEFT     "Some files could not be removed" /**< A Remove that left a file or a folder behind. */
+#define DT_RM_LEFT     "Couldn't delete it all" /**< A Remove that left a file or a folder behind. */
 #define DT_RM_NOTHING  "Nothing to remove"    /**< A Remove that found nothing of that name. */
-#define DT_RM_SILENT   "No answer. Try again" /**< A Remove whose files were not looked at. */
+#define DT_RM_SILENT   "No answer" /**< A Remove whose files were not looked at. */
 
 /**
  * @brief Whether a character is a decimal digit.

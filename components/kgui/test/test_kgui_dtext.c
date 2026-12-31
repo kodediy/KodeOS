@@ -141,11 +141,11 @@ void test_dtext_remove_end_of_a_whole_erase_has_no_hint(void)
 
 void test_dtext_remove_end_says_what_went_wrong(void)
 {
-    TEST_ASSERT_EQUAL_STRING("Some files could not be removed", kgui_dtext_remove_end((uint8_t)KODE_IO_ERROR));
+    TEST_ASSERT_EQUAL_STRING("Couldn't delete it all", kgui_dtext_remove_end((uint8_t)KODE_IO_ERROR));
     TEST_ASSERT_EQUAL_STRING("Busy. Try again", kgui_dtext_remove_end((uint8_t)KODE_DENIED));
     TEST_ASSERT_EQUAL_STRING("Nothing to remove", kgui_dtext_remove_end((uint8_t)KODE_ERROR));
-    TEST_ASSERT_EQUAL_STRING("No answer. Try again", kgui_dtext_remove_end((uint8_t)KODE_TIMEOUT));
-    TEST_ASSERT_EQUAL_STRING("No answer. Try again", kgui_dtext_remove_end((uint8_t)KODE_NO_RESOURCES));
+    TEST_ASSERT_EQUAL_STRING("No answer", kgui_dtext_remove_end((uint8_t)KODE_TIMEOUT));
+    TEST_ASSERT_EQUAL_STRING("No answer", kgui_dtext_remove_end((uint8_t)KODE_NO_RESOURCES));
 }
 
 int main(void)
