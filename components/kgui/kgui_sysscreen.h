@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "lvgl.h"
+#include "kgui_card.h"
 #include "kgui_icon.h"
 #include "kui.h"
 
@@ -24,7 +25,6 @@ LV_FONT_DECLARE(kgui_font_figure_128);
 
 #define KGUI_SYS_GLASS_H      502   /**< The glass's height. */
 #define KGUI_SYS_CENTRE_X     205   /**< The glass's middle, across. */
-#define KGUI_SYS_GLYPH_MID_RISE 40  /**< A large glyph as the whole message stands this far above the glass's middle. */
 #define KGUI_SYS_PROT_Y       104   /**< The protagonist's middle, down. */
 #define KGUI_SYS_DISC         104    /**< An app's disc. */
 #define KGUI_SYS_GLYPH        96    /**< A glyph, scaled to this side. */
@@ -57,21 +57,26 @@ LV_FONT_DECLARE(kgui_font_figure_128);
 #define KGUI_SYS_PILE_LEVEL_R 6     /**< ...and its corners. */
 #define KGUI_SYS_PILL_Y       340   /**< The top of the answer pill. */
 #define KGUI_SYS_PILL_H       72    /**< ...and its height. */
-#define KGUI_SYS_PILL_W_MIN   173   /**< ...and the least of its width. */
 #define KGUI_SYS_PILL_RING    (KUI_RING_W + KUI_RING_GAP) /**< ...and the room its focus ring takes outside it. */
-#define KGUI_SYS_PILL_PAD     72    /**< ...what its word is given across, both sides in all. */
-#define KGUI_SYS_PILL_ROW_W   374   /**< The row the pill stands in: the widest it may be. */
+#define KGUI_SYS_PILL_ROW_W   KGUI_CARD_BTN_MAX_W /**< The row the pill stands in: the widest it may be. */
 #define KGUI_SYS_KIT_ROW_Y    395   /**< Where the kit stands its answer row (kui_sheet_create()). */
-#define KGUI_SYS_PAIR_W       173   /**< Each pill of a pair: its width. */
+#define KGUI_SYS_PAIR_W       KGUI_CARD_BTN_W /**< Each pill of a pair: its width. */
 #define KGUI_SYS_PAIR_GAP     16    /**< ...and the gap between the two. */
 #define KGUI_SYS_PAIR_ROW_W   410   /**< The room a pair stands in, rings included: the glass's width. */
-#define KGUI_SYS_PAIR_FONT    (&kui_font_display_40) /**< The face of every pair's words: the largest cut in which the longest word fits. */
+#define KGUI_SYS_PAIR_FONT    (&kui_font_display_40) /**< The face of a button's word; a pair with a wide one takes the title face (kgui_card_pair_large()). */
 #define KGUI_SYS_ASK_Y        96    /**< The top of a question's title, in the glass's top third. */
-#define KGUI_SYS_ASK_X        20    /**< The left of a question's title and body. */
-#define KGUI_SYS_ASK_W        370   /**< ...and their width. */
+#define KGUI_SYS_ASK_X        20    /**< The left of a question's title. */
+#define KGUI_SYS_ASK_W        370   /**< ...and its width. */
+#define KGUI_SYS_ASK_LEAD     6     /**< Between two lines of its body, over the face's own height. */
 #define KGUI_SYS_ASK_GAP      14    /**< From the title's foot to the body. */
 #define KGUI_SYS_ASK_TITLE_N  2     /**< Lines a question's title may take: the rest is dotted. */
 #define KGUI_SYS_ASK_BODY_N   3     /**< Lines a question's body may take. */
+#define KGUI_SYS_WAIT_NAME_Y  236   /**< The top of the name of a wait with no figure. */
+#define KGUI_SYS_WAIT_STATE_Y 290   /**< ...and of the line under it. */
+#define KGUI_SYS_WAIT_X       40    /**< The left of that line. */
+#define KGUI_SYS_WAIT_W       330   /**< ...and its width. */
+#define KGUI_SYS_WAIT_LEAD    2     /**< Between two of its lines, over the face's own height. */
+#define KGUI_SYS_LIFT_LINE    13    /**< How far down a write's screen stands when a line goes under its name. */
 #define KGUI_SYS_FIGURE_NONE  255U  /**< The share the figure shows when it shows none. */
 #define KGUI_SYS_BAND_W       410   /**< The band's width: the pack's card band (KUI_PACK_CARD_W). */
 #define KGUI_SYS_BAND_H       160   /**< ...and its height (KUI_PACK_CARD_H). */
@@ -79,6 +84,7 @@ LV_FONT_DECLARE(kgui_font_figure_128);
 #define KGUI_SYS_BAND_GAP     14    /**< On a card with a band, from the pill's foot to the band's top. */
 #define KGUI_SYS_BAND_PILL_Y  (KGUI_SYS_BAND_Y - KGUI_SYS_PILL_H - KGUI_SYS_BAND_GAP) /**< ...the top of its answer pill, or pair: above the band. */
 #define KGUI_SYS_BAND_ROOM_TOP KGUI_SYS_ASK_Y /**< ...and where the room for its words begins, as a question's title does; the room ends at the pill's top. */
+#define KGUI_SYS_BAND_RISE    10    /**< How far above the middle of that room a title and its sentence stand (kgui_sys_card()). */
 
 /** @brief The frame's objects. */
 typedef struct {
@@ -107,16 +113,6 @@ typedef struct {
  * @return true when all of them stand.
  */
 bool kgui_sys_create(kgui_sys_t *s, lv_obj_t *card);
-
-/**
- * @brief A large glyph as the card's whole message: at its own size, centred
- *        across and KGUI_SYS_GLYPH_MID_RISE above the middle of the glass.
- *
- * @param s    The frame.
- * @param img  The glyph, A8.
- * @param ink  Its colour.
- */
-void kgui_sys_glyph_mid(kgui_sys_t *s, const lv_image_dsc_t *img, lv_color_t ink);
 
 /**
  * @brief Move a write's screen down as a whole, to centre what it shows.
@@ -203,6 +199,20 @@ void kgui_sys_figure(kgui_sys_t *s, uint8_t pct);
 void kgui_sys_hero(kgui_sys_t *s, const char *name, const char *second);
 
 /**
+ * @brief A wait nobody can measure: a name and what is going on, with no
+ *        figure, on a write's screen.
+ *
+ * The protagonist the caller set stands where a write's stands, so the figure
+ * can take over (kgui_sys_figure(), kgui_sys_hero()) without it moving. The
+ * turning edge is the caller's.
+ *
+ * @param s     The frame.
+ * @param name  The name, one line of the display face.
+ * @param state What is going on, up to three lines; NULL for none.
+ */
+void kgui_sys_wait(kgui_sys_t *s, const char *name, const char *state);
+
+/**
  * @brief A write's small print, one line in the caption face under the second line.
  *
  * @param s    The frame.
@@ -239,7 +249,8 @@ void kgui_sys_origin(int32_t *cx, int32_t *cy, int32_t *size);
 /**
  * @brief A card that asks or tells: a title and a body in the display and body faces.
  *
- * The title is up to KGUI_SYS_ASK_TITLE_N lines of the display face; the
+ * What kgui_sys_card() writes with, for a card that names its own room. The
+ * title is up to KGUI_SYS_ASK_TITLE_N lines of the display face; the
  * body is up to KGUI_SYS_ASK_BODY_N lines of the body face, muted. With a
  * room (@p bottom past @p top) the block is centred in it, the same air
  * above and below, and a block taller than the room starts at its top; with
@@ -253,6 +264,18 @@ void kgui_sys_origin(int32_t *cx, int32_t *cy, int32_t *size);
  * @param body   The body; NULL for none.
  */
 void kgui_sys_ask(kgui_sys_t *s, int32_t top, int32_t bottom, const char *title, const char *body);
+
+/**
+ * @brief A card's title and its sentence, in the room the card has for them.
+ *
+ * Under the protagonist when there is one, over Kody's band when he stands on
+ * the card, and in the glass's top third when the words are alone.
+ *
+ * @param s     The frame, with the protagonist already set.
+ * @param title The title, up to two lines.
+ * @param line  The sentence under it; NULL for none.
+ */
+void kgui_sys_card(kgui_sys_t *s, const char *title, const char *line);
 
 /**
  * @brief Make the left button of a pair, beside the sheet's answer button.
@@ -270,7 +293,8 @@ lv_obj_t *kgui_sys_keep_make(const lv_obj_t *card);
  *        KGUI_SYS_PAIR_W with KGUI_SYS_PAIR_GAP between, centred.
  *
  * The left one is "btn_l" and the right one is the sheet's answer button
- * ("btn"). Grounds and ink are the caller's.
+ * ("btn"). The two words are written in the same face
+ * (kgui_card_pair_large()). Grounds and ink are the caller's.
  *
  * @param card  The card of the sheet.
  * @param left  The left word.

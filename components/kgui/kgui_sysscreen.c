@@ -95,6 +95,40 @@ static void sys_column_back(kgui_sys_t *s)
     lv_obj_set_x(s->detail, KGUI_SYS_TEXT_X);
     lv_obj_set_width(s->detail, KGUI_SYS_TEXT_W);
     lv_obj_set_height(s->detail, (int32_t)SYS_LINE_COUNT * (int32_t)lv_font_get_line_height(&kui_font_body));
+    lv_obj_set_style_text_line_space(s->detail, 0, LV_PART_MAIN);
+}
+
+/**
+ * @brief Write the lines under a title, in their own column and leading.
+ *
+ * @param s    The frame.
+ * @param x    The column's left.
+ * @param w    ...and its width.
+ * @param y    The top of the first line.
+ * @param lead Between two lines, over the face's own height.
+ * @param text What they say; NULL for none.
+ */
+static void sys_lines(kgui_sys_t *s, int32_t x, int32_t w, int32_t y, int32_t lead, const char *text)
+{
+    int32_t const line = (int32_t)lv_font_get_line_height(&kui_font_body);
+
+    lv_obj_set_pos(s->detail, x, y);
+    lv_obj_set_size(s->detail, w, ((int32_t)SYS_LINE_COUNT * (line + lead)) - lead);
+    lv_obj_set_style_text_line_space(s->detail, lead, LV_PART_MAIN);
+    sys_say(s->detail, text);
+}
+
+/**
+ * @brief Whether a protagonist stands at the top of the card: an app, a glyph
+ *        or the battery.
+ *
+ * @param s The frame.
+ * @return true when one is shown.
+ */
+static bool sys_has_prot(const kgui_sys_t *s)
+{
+    return !lv_obj_is_hidden(s->icon.disc) || !lv_obj_is_hidden(s->blank)
+           || !lv_obj_is_hidden(s->glyph) || !lv_obj_is_hidden(s->pile);
 }
 
 /**
@@ -280,21 +314,6 @@ void kgui_sys_glyph(kgui_sys_t *s, const lv_image_dsc_t *img, lv_color_t ink)
     }
 }
 
-void kgui_sys_glyph_mid(kgui_sys_t *s, const lv_image_dsc_t *img, lv_color_t ink)
-{
-    if ( s->made && (NULL != img) )
-    {
-        sys_prot_off(s);
-        lv_image_set_src(s->glyph, img);
-        lv_image_set_scale(s->glyph, SYS_GLYPH_FULL);
-        lv_obj_set_style_image_recolor(s->glyph, ink, LV_PART_MAIN);
-        lv_obj_set_style_image_recolor_opa(s->glyph, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_pos(s->glyph, KGUI_SYS_CENTRE_X - ((int32_t)img->header.w / 2),
-                       ((KGUI_SYS_GLASS_H - (int32_t)img->header.h) / 2) - KGUI_SYS_GLYPH_MID_RISE);
-        lv_obj_set_hidden(s->glyph, false);
-    }
-}
-
 void kgui_sys_lift(kgui_sys_t *s, int32_t dy)
 {
     if ( s->made )
@@ -375,6 +394,47 @@ void kgui_sys_hero(kgui_sys_t *s, const char *name, const char *second)
             lv_obj_set_y(s->second, KGUI_SYS_NAME_Y);
         }
         sys_say(s->second, second);
+        sys_say(s->detail, NULL);
+    }
+}
+
+void kgui_sys_wait(kgui_sys_t *s, const char *name, const char *state)
+{
+    if ( s->made )
+    {
+        /* What stands in the lift is written at its place less the lift. */
+        kgui_sys_lift(s, KGUI_SYS_LIFT_LINE);
+        kgui_sys_hero(s, name, NULL);
+        lv_obj_set_y(s->name, KGUI_SYS_WAIT_NAME_Y - KGUI_SYS_LIFT_LINE);
+        sys_say(s->figure, NULL);
+        lv_obj_set_hidden(s->unit, true);
+        s->shown = (uint8_t)KGUI_SYS_FIGURE_NONE;
+        sys_lines(s, KGUI_SYS_WAIT_X, KGUI_SYS_WAIT_W, KGUI_SYS_WAIT_STATE_Y, KGUI_SYS_WAIT_LEAD, state);
+    }
+}
+
+void kgui_sys_card(kgui_sys_t *s, const char *title, const char *line)
+{
+    if ( s->made )
+    {
+        int32_t top    = KGUI_SYS_ASK_Y;
+        int32_t bottom = KGUI_SYS_ROOM_NONE;
+
+        if ( !lv_obj_is_hidden(s->band) )
+        {
+            top    = KGUI_SYS_BAND_ROOM_TOP - KGUI_SYS_BAND_RISE;
+            bottom = KGUI_SYS_BAND_PILL_Y - KGUI_SYS_BAND_RISE;
+        }
+        else if ( sys_has_prot(s) )
+        {
+            top    = KGUI_SYS_ROOM_TOP;
+            bottom = KGUI_SYS_ROOM_END;
+        }
+        else
+        {
+            /* The words are the whole card. */
+        }
+        kgui_sys_ask(s, top, bottom, title, line);
     }
 }
 
@@ -383,12 +443,15 @@ void kgui_sys_ask(kgui_sys_t *s, int32_t top, int32_t bottom, const char *title,
     if ( s->made )
     {
         int32_t const line      = (int32_t)lv_font_get_line_height(&kui_font_display_40);
-        int32_t const body_line = (int32_t)lv_font_get_line_height(&kui_font_body);
+        int32_t const body_step = (int32_t)lv_font_get_line_height(&kui_font_body) + KGUI_SYS_ASK_LEAD;
+        int32_t const body_most = (KGUI_SYS_ASK_BODY_N * body_step) - KGUI_SYS_ASK_LEAD;
         bool const    has_title = (NULL != title) && ('\0' != title[0]);
         bool const    has_body  = (NULL != body) && ('\0' != body[0]);
         int32_t       rows      = 0;
         int32_t       block     = 0;
         int32_t       at        = top;
+        int32_t       body_x    = KGUI_SYS_TEXT_X;
+        int32_t       body_w    = KGUI_SYS_TEXT_W;
 
         sys_say(s->second, NULL);
         sys_say(s->note, NULL);
@@ -416,11 +479,18 @@ void kgui_sys_ask(kgui_sys_t *s, int32_t top, int32_t bottom, const char *title,
             lv_point_t said;
             int32_t    body_h;
 
-            lv_text_get_size(&said, body, &kui_font_body, 0, 0, KGUI_SYS_ASK_W, LV_TEXT_FLAG_NONE);
-            body_h = said.y;
-            if ( (KGUI_SYS_ASK_BODY_N * body_line) < body_h )
+            lv_text_get_size(&said, body, &kui_font_body, 0, KGUI_SYS_ASK_LEAD, KGUI_SYS_TEXT_W, LV_TEXT_FLAG_NONE);
+            if ( (2 * body_step) < said.y )
             {
-                body_h = KGUI_SYS_ASK_BODY_N * body_line;
+                /* A long sentence takes the title's column. */
+                body_x = KGUI_SYS_ASK_X;
+                body_w = KGUI_SYS_ASK_W;
+                lv_text_get_size(&said, body, &kui_font_body, 0, KGUI_SYS_ASK_LEAD, body_w, LV_TEXT_FLAG_NONE);
+            }
+            body_h = said.y;
+            if ( body_most < body_h )
+            {
+                body_h = body_most;
             }
             if ( has_title )
             {
@@ -439,11 +509,7 @@ void kgui_sys_ask(kgui_sys_t *s, int32_t top, int32_t bottom, const char *title,
             at += (rows * line) + KGUI_SYS_ASK_GAP;
         }
         sys_say(s->name, title);
-        lv_obj_set_x(s->detail, KGUI_SYS_ASK_X);
-        lv_obj_set_width(s->detail, KGUI_SYS_ASK_W);
-        lv_obj_set_height(s->detail, KGUI_SYS_ASK_BODY_N * body_line);
-        lv_obj_set_y(s->detail, at);
-        sys_say(s->detail, body);
+        sys_lines(s, body_x, body_w, at, KGUI_SYS_ASK_LEAD, body);
     }
 }
 
@@ -600,8 +666,18 @@ void kgui_sys_pair(const lv_obj_t *card, const char *left, const char *right)
 
     if ( (NULL != row) && (NULL != btn) && (NULL != keep) && (NULL != text) && (NULL != ktext) )
     {
-        lv_obj_set_style_text_font(text, KGUI_SYS_PAIR_FONT, LV_PART_MAIN);
-        lv_obj_set_style_text_font(ktext, KGUI_SYS_PAIR_FONT, LV_PART_MAIN);
+        const lv_font_t *font = &kui_font_title;
+        lv_point_t       lsize;
+        lv_point_t       rsize;
+
+        kgui_text_size(&lsize, left, KGUI_SYS_PAIR_FONT);
+        kgui_text_size(&rsize, right, KGUI_SYS_PAIR_FONT);
+        if ( kgui_card_pair_large(lsize.x, rsize.x) )
+        {
+            font = KGUI_SYS_PAIR_FONT;
+        }
+        lv_obj_set_style_text_font(text, font, LV_PART_MAIN);
+        lv_obj_set_style_text_font(ktext, font, LV_PART_MAIN);
         lv_label_set_text(text, right);
         lv_label_set_text(ktext, left);
         /* The row is the pair's room, with the focus rings: it takes the whole
@@ -635,17 +711,16 @@ void kgui_sys_pill(const lv_obj_t *card, bool framed, const char *word)
         lv_obj_set_style_pad_column(row, 0, LV_PART_MAIN);
         if ( framed )
         {
-            int32_t w = KGUI_SYS_PILL_W_MIN;
+            int32_t w = KGUI_CARD_BTN_W;
 
             if ( (NULL != text) && (NULL != word) )
             {
-                lv_obj_set_style_text_font(text, &kui_font_title, LV_PART_MAIN);
+                lv_point_t said;
+
+                lv_obj_set_style_text_font(text, KGUI_SYS_PAIR_FONT, LV_PART_MAIN);
                 lv_label_set_text(text, word);
-                lv_obj_update_layout(text);
-                if ( (lv_obj_get_width(text) + KGUI_SYS_PILL_PAD) > w )
-                {
-                    w = lv_obj_get_width(text) + KGUI_SYS_PILL_PAD;
-                }
+                kgui_text_size(&said, word, KGUI_SYS_PAIR_FONT);
+                w = kgui_card_button_w(said.x);
             }
             /* The row is the pill's room, with its focus ring: the ring stands
              * outside the pill, and the row clips what stands outside it. */

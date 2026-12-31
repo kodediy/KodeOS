@@ -34,6 +34,7 @@ idf_component_register(
          "kgui_osrel.c"
          "kgui_pack_fit.c"
          "kgui_pagerow.c"
+         "kgui_card.c"
          "kgui_prefs.c"
          "kgui_rest.c"
          "kgui_vib.c"

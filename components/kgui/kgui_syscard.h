@@ -26,7 +26,7 @@ extern "C" {
 
 #define KGUI_STOPPED_ANON      "An app"                 /**< The name when the app is not known. */
 #define KGUI_STOPPED_SUB       "Stopped"                /**< Under the app's name, as its second line. */
-#define KGUI_STOPPED_AGAIN     "Run again"              /**< The card's one button. */
+#define KGUI_STOPPED_AGAIN     "Run again"              /**< The card's right button. */
 #define KGUI_STOPPED_CRASHED   "It crashed"             /**< Why, after a panic. */
 #define KGUI_STOPPED_HUNG      "It stopped responding"  /**< Why, after a watchdog. */
 #define KGUI_STOPPED_BROWNOUT  "The battery dipped"     /**< Why, after a brownout. */
@@ -136,8 +136,8 @@ bool kgui_crit_waits(bool locked, bool system, bool yields, bool guided, bool pa
 #define KGUI_RESET_ASK_DETAIL  "Removes apps, settings, networks and paired devices." /**< ...its body: what goes. */
 #define KGUI_RESET_KEEP        "Keep"                     /**< The question's left pill: nothing is done. */
 #define KGUI_RESET_BUTTON      "Reset"                    /**< The question's right pill: the reset. */
-#define KGUI_RESET_TITLE       "Factory reset"            /**< The wait's title, and the refusal's. */
-#define KGUI_RESET_WAIT_SUB    "Erasing"                  /**< The wait's second line. */
+#define KGUI_RESET_TITLE       "Couldn't reset"           /**< The refusal's title. */
+#define KGUI_RESET_WAIT_NAME   "Erasing"                  /**< The wait's name. */
 #define KGUI_RESET_WAIT_DETAIL "The Kode restarts\nwhen it is done."   /**< ...and what comes after it. */
 #define KGUI_RESET_REFUSED_SUB "Not done"                 /**< kgui_reset_sub(): nothing was erased. */
 #define KGUI_RESET_PARTLY_SUB  "Partly done"              /**< kgui_reset_sub(): some of it was. */

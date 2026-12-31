@@ -57,6 +57,8 @@ run_suite kgui_titles -Ifont_shim -I"$sdk/kbsp/board/include" \
     -I"$sdk/kdrv/display/include" -I"$sdk/kui/drag/include" test_kgui_titles.c kgui_text_px.c \
     $fonts ../kgui_group.c kgui_group_stubs.c "$out/kapp_cat.o" ../kgui_motion.c \
     ../kgui_dtext.c -lm
+# The system cards' buttons: the letter a pair shares, measured in the fonts.
+run_suite kgui_card -Ifont_shim test_kgui_card.c ../kgui_card.c kgui_text_px.c $fonts
 # The scenes' English words are a table: no stubs.
 run_suite kgui_scene_label test_kgui_scene_label.c ../kgui_scene_label.c
 # A length of time's words and the step round a setting's: a table, no stubs.

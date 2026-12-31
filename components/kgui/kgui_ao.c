@@ -1109,7 +1109,8 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_PILE_KIND_SHIFT 2U                               /**< The colour sits above this bit in that key. */
 #define GUI_PILE_KEY_VBUS   2U                               /**< The key's bit for the cable being in. */
 #define GUI_PILE_KEY_SHOWN  1U                               /**< The key's bit for a cell being known. */
-#define GUI_OFF_BUTTON      "Turn off"                       /**< The Turn off card's one button. */
+#define GUI_OFF_TITLE       "Turn off?"                      /**< The Turn off card's title. */
+#define GUI_OFF_BUTTON      "Turn off"                       /**< ...and its red button. */
 #define GUI_OFF_USB_TITLE   "Unplug to turn off"                 /**< What the Turn off card says while a cable is in: it cannot turn off. */
 #define GUI_HINT_ROOM_LOST  "No answer"                      /**< What it says when AO_AppMgr does not answer. */
 #define GUI_HINT_TOO_BIG    "Too big for this Dot"           /**< What it says of an app that cannot fit the apps region. */
@@ -15052,7 +15053,12 @@ static void gui_stopped_fill(Gui * const me)
     kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, label, KGUI_STOPPED_SUB, detail);
     if ( 0 <= row )
     {
-        gui_sheet_action(me, KGUI_STOPPED_AGAIN, GUI_ACT_PRIMARY);
+        gui_sheet_pair(me, KGUI_CARD_CLOSE, GUI_ACT_NEUTRAL, KGUI_STOPPED_AGAIN, GUI_ACT_PRIMARY, false);
+    }
+    else
+    {
+        /* There is nothing to run again. */
+        gui_sheet_action(me, KGUI_CARD_OK, GUI_ACT_PRIMARY);
     }
 }
 
@@ -15101,6 +15107,134 @@ static void gui_stopped_run(Gui * const me)
     }
 }
 
+/* ---- The cards that ask, tell, wait and end ------------------------------------- */
+
+/**
+ * @brief Take the edge off a card: it asks or tells, and nothing runs under it.
+ *
+ * @param me The AO.
+ */
+static void gui_card_edge_off(Gui * const me)
+{
+    kgui_ring_cancel(&me->glass);
+    kgui_ring_show(&me->glass, false);
+}
+
+/**
+ * @brief Write a card that asks: a title, a sentence and two equal buttons.
+ *
+ * The left one, light grey, leaves and does nothing (gui_sheet_keep_act());
+ * the right one is the action, which gui_sheet_action_act() does for the
+ * kind on the glass. The focus begins on the left. Called after
+ * gui_frame_begin() and the protagonist, when there is one.
+ *
+ * @param me    The AO.
+ * @param title The title, up to two lines.
+ * @param line  The sentence under it; NULL for none.
+ * @param leave The left word: Keep, Later or Close.
+ * @param act   The right word.
+ * @param role  GUI_ACT_PRIMARY, yellow, or GUI_ACT_DANGER, red, for one that
+ *              destroys.
+ */
+static void gui_ask_card(Gui * const me, const char *title, const char *line,
+                         const char *leave, const char *act, GuiActRole role)
+{
+    gui_card_edge_off(me);
+    kgui_sys_card(&me->sys, title, line);
+    gui_sheet_pair(me, leave, GUI_ACT_NEUTRAL, act, role, false);
+}
+
+/**
+ * @brief Write a card that tells: a title, a sentence and a yellow OK.
+ *
+ * OK leaves the card unless its kind has an answer of its own in
+ * gui_sheet_action_act(). Called as gui_ask_card() is.
+ *
+ * @param me    The AO.
+ * @param title The title, up to two lines.
+ * @param line  The sentence under it; NULL for none.
+ */
+static void gui_tell_card(Gui * const me, const char *title, const char *line)
+{
+    gui_card_edge_off(me);
+    kgui_sys_card(&me->sys, title, line);
+    gui_sheet_action(me, KGUI_CARD_OK, GUI_ACT_PRIMARY);
+}
+
+/**
+ * @brief Turn the edge yellow and set it going round, once: a card written
+ *        again while it waits leaves it as it goes.
+ *
+ * The kind on the glass is one of gui_sheet_edged()'s.
+ *
+ * @param me The AO.
+ */
+static void gui_card_edge_spin(Gui * const me)
+{
+    if ( KGUI_RING_SPIN != kgui_ring_mode(&me->glass) )
+    {
+        gui_glass_dress(me, KUI_COLOR_ACTION);
+        kgui_ring_spin(&me->glass, khal_time_ms());
+    }
+}
+
+/**
+ * @brief Write a card that waits for something short: a title and a sentence,
+ *        with the yellow edge going round.
+ *
+ * Called as gui_ask_card() is. The caller locks the card when it cannot be
+ * left.
+ * The kind's own case in gui_sheet_action_act() says what @p leave does.
+ *
+ * @param me    The AO.
+ * @param title What is being done: "Deleting Chess".
+ * @param line  The sentence under it; NULL for none.
+ * @param leave The one button, light grey, that leaves while it goes on;
+ *              NULL for no button.
+ */
+__attribute__((unused)) /* its callers are options of the build */
+static void gui_wait_card(Gui * const me, const char *title, const char *line, const char *leave)
+{
+    kgui_sys_card(&me->sys, title, line);
+    gui_card_edge_spin(me);
+    gui_sheet_action(me, leave, GUI_ACT_NEUTRAL);
+}
+
+/**
+ * @brief Write a card that ended well: the edge closes green, with no button.
+ *
+ * Called as gui_ask_card() is. The caller takes the card away.
+ *
+ * @param me    The AO.
+ * @param title What was done: "Chess deleted".
+ * @param line  The sentence under it; NULL for none.
+ */
+__attribute__((unused)) /* its callers are options of the build */
+static void gui_done_card(Gui * const me, const char *title, const char *line)
+{
+    kgui_sys_card(&me->sys, title, line);
+    kgui_ring_show(&me->glass, true);
+    kgui_ring_done(&me->glass, khal_time_ms());
+    gui_sheet_action(me, NULL, GUI_ACT_PRIMARY);
+}
+
+/**
+ * @brief Write a write's screen while it has no figure to show: the name, what
+ *        is going on and the yellow edge going round.
+ *
+ * kgui_ring_progress(), kgui_sys_figure() and kgui_sys_hero() take over when
+ * the first share arrives, as gui_opening_progress() writes them.
+ *
+ * @param me    The AO.
+ * @param name  What it is about: "Snake", "Erasing".
+ * @param state The words under it, up to three lines; NULL for none.
+ */
+static void gui_progress_wait(Gui * const me, const char *name, const char *state)
+{
+    kgui_sys_wait(&me->sys, name, state);
+    gui_card_edge_spin(me);
+}
+
 /**
  * @brief Write the critical battery screen: the red battery, the charge and
  *        what to do.
@@ -15117,6 +15251,7 @@ static void gui_battery_fill(Gui * const me)
     kgui_sys_pile(&me->sys);
     kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, KGUI_CRIT_TITLE, sub,
                   KGUI_CRIT_PLUG);
+    gui_sheet_action(me, KGUI_CARD_OK, GUI_ACT_PRIMARY);
 }
 
 /**
@@ -19208,7 +19343,7 @@ static uint32_t gui_off_arc_wait(Gui const * const me, uint32_t next)
 }
 
 /**
- * @brief Ask "Turn off?": the card that asks, with its one red button.
+ * @brief Ask "Turn off?": the card that asks, with Close and a red Turn off.
  *
  * The one door to the Turn off card, for the face's held bottom button and for
  * Settings' Turn off circle alike. POSTED, like every sheet
@@ -19248,13 +19383,10 @@ static void gui_off_dismiss(Gui * const me)
 }
 
 /**
- * @brief Write the Turn off card: a red glyph, "Turn off?", what comes
- *        after, and one red button, on the system screen's frame
- *        (kgui_sysscreen.h).
+ * @brief Write the Turn off card: a red glyph, "Turn off?", Close and a red
+ *        Turn off, on the system screen's frame (kgui_sysscreen.h).
  *
- * THE ENDING IS SAID BEFORE IT IS DONE: the card tells the reader what
- * happens next, because a question with no room for that is a question
- * answered blind (rule 6). THE USB TRUTH, and only while it is true: VBUS
+ * THE USB TRUTH, and only while it is true: VBUS
  * feeds SYS, so the board cannot switch off while the cable is in and the
  * request is refused. The card then says so in place of the other: the power
  * glyph in the text colour, "Unplug to turn off", and OK, which closes it.
@@ -19263,27 +19395,19 @@ static void gui_off_dismiss(Gui * const me)
  */
 static void gui_off_fill(Gui * const me)
 {
-    GuiActRole role = GUI_ACT_DANGER;
-
     gui_frame_begin(me);
     if ( me->vbus )
     {
         /* On the cable it cannot turn off, so the card says that and nothing
          * more: the power glyph in the text colour, the title on one line
          * and one button, OK, which closes it. */
-        role = GUI_ACT_PRIMARY;
         kgui_sys_glyph(&me->sys, &kgui_glyph_power_180, KUI_COLOR_TEXT_ON_BG);
-        kgui_sys_ask(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, GUI_OFF_USB_TITLE, NULL);
-        gui_sheet_action(me, KGUI_CARD_OK, role);
+        gui_tell_card(me, GUI_OFF_USB_TITLE, NULL);
     }
     else
     {
-        /* The big red power glyph and the Turn off button say it all: no
-         * title and no caption, larger and a little above the
-         * middle. */
-        kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, NULL, NULL, NULL);
-        kgui_sys_glyph_mid(&me->sys, &kgui_glyph_power_180, KUI_COLOR_DANGER);
-        gui_sheet_action(me, GUI_OFF_BUTTON, role);
+        kgui_sys_glyph(&me->sys, &kgui_glyph_power_180, KUI_COLOR_DANGER);
+        gui_ask_card(me, GUI_OFF_TITLE, NULL, KGUI_CARD_CLOSE, GUI_OFF_BUTTON, GUI_ACT_DANGER);
     }
 }
 
@@ -19307,8 +19431,7 @@ static void gui_reset_fill(Gui * const me)
     me->sheet_locked = false;
     me->rs_answered  = false;
     gui_frame_begin(me);
-    kgui_sys_ask(&me->sys, KGUI_SYS_ASK_Y, KGUI_SYS_ROOM_NONE, KGUI_RESET_ASK, KGUI_RESET_ASK_DETAIL);
-    gui_sheet_pair(me, KGUI_RESET_KEEP, GUI_ACT_NEUTRAL, KGUI_RESET_BUTTON, GUI_ACT_DANGER, false);
+    gui_ask_card(me, KGUI_RESET_ASK, KGUI_RESET_ASK_DETAIL, KGUI_RESET_KEEP, KGUI_RESET_BUTTON, GUI_ACT_DANGER);
 }
 
 /**
@@ -19317,8 +19440,8 @@ static void gui_reset_fill(Gui * const me)
  * The wait is a LOCKED card with the edge turning: nothing to press, and home
  * and the lock are refused, until AO_Boot answers. A reset that worked is
  * never drawn: AO_Boot restarts the board. One that did
- * not cuts the edge and says why (kgui_reset_why()); the card is no longer
- * locked, and BOT closes it.
+ * not takes the edge off and says why (kgui_reset_why()); the card is no
+ * longer locked, and OK or BOT closes it.
  *
  * @param me The AO.
  */
@@ -19329,20 +19452,12 @@ static void gui_resetting_fill(Gui * const me)
     if ( me->rs_answered )
     {
         me->sheet_locked = false;
-        kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, KGUI_RESET_TITLE,
-                      kgui_reset_sub(me->rs_step),
-                      kgui_reset_why(me->rs_step, (uint32_t)me->rs_status));
-        kgui_ring_cancel(&me->glass);
-        kgui_ring_cut(&me->glass);
-        kgui_ring_show(&me->glass, true);
+        gui_tell_card(me, KGUI_RESET_TITLE, kgui_reset_why(me->rs_step, (uint32_t)me->rs_status));
     }
     else
     {
         me->sheet_locked = true;
-        kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, KGUI_RESET_TITLE,
-                      KGUI_RESET_WAIT_SUB, KGUI_RESET_WAIT_DETAIL);
-        gui_glass_dress(me, KUI_COLOR_DANGER);
-        kgui_ring_spin(&me->glass, khal_time_ms());
+        gui_progress_wait(me, KGUI_RESET_WAIT_NAME, KGUI_RESET_WAIT_DETAIL);
     }
 }
 
@@ -20509,9 +20624,8 @@ static void gui_sheet_code(Gui * const me, const char *digits,
 /**
  * @brief The one answer a speaking sheet offers, centred at the foot of the card.
  *
- * THE ONE ANSWER ONLY. Leaving is BOT's on every sheet (and, on a card that
- * is not a system card, its header's drag), so a button that only leaves
- * would say twice what the card already says once.
+ * A card that only tells offers OK here, which leaves it, so every card can
+ * be left with a finger; BOT leaves it too.
  * It wears the ground of its role (gui_action_ground()) and the ring,
  * because it is the only thing on the card to press: Retry, Update and Run
  * again are the primary, the yellow pill, and an ending such as Power off is a
@@ -20820,8 +20934,16 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
             break;
         }
         case GUI_SHEET_STOPPED: {
-            /* Run again: the app that stopped is launched as any other. */
-            gui_stopped_run(me);
+            if ( me->pair_on )
+            {
+                /* Run again: the app that stopped is launched as any other. */
+                gui_stopped_run(me);
+            }
+            else
+            {
+                /* OK: the app is not in the list. */
+                gui_sheet_close(me);
+            }
             break;
         }
         case GUI_SHEET_POWEROFF: {
@@ -20857,8 +20979,8 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
             break;
         }
         default: {
-            /* A listing sheet, or one that shows no button (a pairing card
-             * is left by closing it): there is no answer for this to reach. */
+            /* A card that tells: its OK leaves it. */
+            gui_sheet_close(me);
             break;
         }
     }
@@ -22999,7 +23121,6 @@ static bool gui_opening_runs(Gui const * const me)
 
 #define GUI_WRITE_LIFT_OS   (-39) /**< kodeOS's figure and name onto the glass's middle. */
 #define GUI_WRITE_LIFT_APP  33  /**< An app's disc, figure and name likewise. */
-#define GUI_WRITE_LIFT_LINE 13  /**< And with a line under them. */
 
 /**
  * @brief The write's screen moves: the figure and the edge both follow what
@@ -23051,7 +23172,7 @@ static void gui_opening_progress(Gui * const me)
     }
     else
     {
-        kgui_sys_lift(&me->sys, GUI_WRITE_LIFT_LINE);
+        kgui_sys_lift(&me->sys, KGUI_SYS_LIFT_LINE);
     }
     /* No note under it: the loading screen is the app, its name, the figure
      * and the edge, and nothing more (loading screens as
@@ -23163,27 +23284,22 @@ static void gui_failure_fill(Gui * const me)
     if ( (uint8_t)KWRITE_OS == me->write_what )
     {
         /* The title names kodeOS: no protagonist to say it twice. */
-        kgui_sys_ask(&me->sys, KGUI_SYS_ASK_Y, KGUI_SYS_ROOM_NONE, title, NULL);
     }
     else
     {
         gui_write_prot(me, row);
-        kgui_sys_ask(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, title, NULL);
     }
-    /* The edge is a write's: it goes with it. */
-    kgui_ring_cancel(&me->glass);
-    kgui_ring_show(&me->glass, false);
     /* Retry only when the card was busy, and this launcher asked for
      * something that is an app: a console `install` is repeated where it was
      * typed, and the update of kodeOS is asked again from About, never as
      * the earlier launch last_launch still names. */
     if ( gui_failure_retries(me) && ((uint8_t)KFAIL_BUSY == me->fail_why) )
     {
-        gui_sheet_pair(me, KGUI_CARD_CLOSE, GUI_ACT_NEUTRAL, KGUI_CARD_RETRY, GUI_ACT_PRIMARY, false);
+        gui_ask_card(me, title, NULL, KGUI_CARD_CLOSE, KGUI_CARD_RETRY, GUI_ACT_PRIMARY);
     }
     else
     {
-        gui_sheet_action(me, KGUI_CARD_OK, GUI_ACT_PRIMARY);
+        gui_tell_card(me, title, NULL);
     }
 }
 
@@ -23215,8 +23331,8 @@ static void gui_edge_tick(Gui * const me, uint32_t now)
  * @brief Write the pairing screen: the code under Bluetooth's glyph with the
  *        edge turning, or the outcome with the edge closed or cut.
  *
- * No button: the card is left by closing it, and closing it refuses a live
- * passkey (gui_pair_yield()).
+ * The code and a pairing that worked have no button; one that did not has OK.
+ * Closing the card refuses a live passkey (gui_pair_yield()).
  *
  * @param me The AO.
  */
@@ -23241,13 +23357,11 @@ static void gui_pair_fill(Gui * const me)
     else if ( (NULL != me->pair_why) && (strcmp(me->pair_why, GUI_PAIR_OK_WORD) == 0) )
     {
         /* The code is spent: the outcome takes its place. */
-        kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, GUI_PAIR_OK_WORD, NULL, NULL);
-        kgui_ring_done(&me->glass, khal_time_ms());
+        gui_done_card(me, GUI_PAIR_OK_WORD, NULL);
     }
     else
     {
-        kgui_sys_text(&me->sys, KGUI_SYS_ROOM_TOP, KGUI_SYS_ROOM_END, GUI_PAIR_NO_WORD, NULL, me->pair_why);
-        kgui_ring_cut(&me->glass);
+        gui_tell_card(me, GUI_PAIR_NO_WORD, me->pair_why);
     }
 }
 #endif
@@ -26038,8 +26152,7 @@ static void gui_forget_fill(Gui * const me)
         (void)snprintf(title, sizeof(title), GUI_FORGET_WIFI_TITLE, me->forget_name);
     }
     gui_frame_begin(me);
-    kgui_sys_ask(&me->sys, KGUI_SYS_ASK_Y, KGUI_SYS_ROOM_NONE, title, body);
-    gui_sheet_pair(me, GUI_FORGET_KEEP, GUI_ACT_NEUTRAL, GUI_FORGET_ACT, GUI_ACT_DANGER, false);
+    gui_ask_card(me, title, body, GUI_FORGET_KEEP, GUI_FORGET_ACT, GUI_ACT_DANGER);
 }
 
 /**
@@ -27805,8 +27918,10 @@ static bool gui_fault_kody_play(Gui * const me, const kui_kody_anim_t *anim)
 
 _Static_assert(GUI_FAULT_ROOM_TOP >= KGUI_EDGE_W, "the words over a pair stand inside the edge");
 _Static_assert(GUI_FAULT_ROOM_TOP <= KGUI_SYS_BAND_ROOM_TOP, "the room over a pair is raised, never lowered");
-_Static_assert((GUI_FAULT_ROOM_END - GUI_FAULT_ROOM_TOP) >= GUI_FAULT_UNSENT_H,
-               "the failure's words fit over the pair with air above its focus ring");
+_Static_assert((KGUI_SYS_BAND_ROOM_TOP - KGUI_SYS_BAND_RISE
+                + ((KGUI_SYS_BAND_PILL_Y - KGUI_SYS_BAND_ROOM_TOP + GUI_FAULT_UNSENT_H) / 2)
+                + KGUI_SYS_PILL_RING + GUI_FAULT_AIR) <= KGUI_SYS_BAND_PILL_Y,
+               "with Kody, the failure's words stand over the pair with air above its focus ring");
 _Static_assert(((KGUI_SYS_ROOM_END - KGUI_SYS_ROOM_TOP - GUI_FAULT_WORDS_H) / 2)
                >= (KGUI_SYS_PILL_RING + GUI_FAULT_AIR),
                "with the X, air stays between the notice's words and the pair's focus ring");
@@ -27906,12 +28021,10 @@ static void gui_fault_notice_fill(Gui * const me)
 /**
  * @brief Write a send's face: "Sending report..." with the edge turning,
  *        "Report sent" with the edge closing green, or why it was not sent
- *        with the edge cut and the pair Close and Retry.
+ *        with the pair Close and Retry.
  *
  * Kody stays in the band as he stands when he stood there on the notice;
- * otherwise the X keeps his place. Sending and sent offer no pill. With Kody
- * the failure's words stand in the room over the pair, GUI_FAULT_AIR above
- * its focus ring.
+ * otherwise the X keeps his place. Sending and sent offer no pill.
  *
  * @param me The AO.
  */
@@ -27919,51 +28032,28 @@ static void gui_fault_send_fill(Gui * const me)
 {
     kgui_fault_face_t const face    = (kgui_fault_face_t)me->fault_face;
     kgui_fault_send_t const why     = (kgui_fault_send_t)me->fault_why;
-    uint32_t const          now     = khal_time_ms();
     const lv_obj_t         *band    = NULL;
-    int32_t                 top     = KGUI_SYS_ROOM_TOP;
-    int32_t                 end     = KGUI_SYS_ROOM_END;
-    int32_t                 ask_top = KGUI_SYS_ROOM_TOP;
-    int32_t                 ask_end = KGUI_SYS_ROOM_END;
 
     if ( me->fault_kody_on )
     {
         band = kgui_sys_band(&me->sys);
     }
-    if ( NULL != band )
-    {
-        top     = KGUI_SYS_BAND_ROOM_TOP;
-        end     = KGUI_SYS_BAND_PILL_Y;
-        ask_top = GUI_FAULT_ROOM_TOP;
-        ask_end = GUI_FAULT_ROOM_END;
-    }
-    else
+    if ( NULL == band )
     {
         kgui_sys_glyph(&me->sys, &kui_glyph_x_30, KUI_COLOR_DANGER);
     }
     if ( KGUI_FAULT_FACE_SENDING == face )
     {
-        kgui_sys_text(&me->sys, top, end, KGUI_FAULT_SENDING, NULL, NULL);
-        gui_glass_dress(me, KUI_COLOR_ACTION);
-        kgui_ring_spin(&me->glass, now);
-        gui_sheet_action(me, NULL, GUI_ACT_PRIMARY);
+        gui_wait_card(me, KGUI_FAULT_SENDING, NULL, NULL);
     }
     else if ( KGUI_FAULT_FACE_SENT == face )
     {
-        kgui_sys_text(&me->sys, top, end, KGUI_FAULT_SENT, NULL, NULL);
-        kgui_ring_done(&me->glass, now);
-        gui_sheet_action(me, NULL, GUI_ACT_PRIMARY);
+        gui_done_card(me, KGUI_FAULT_SENT, NULL);
     }
     else
     {
-        /* The title takes two lines of the display face, an ask's frame, in
-         * the room over the pair. */
-        kgui_sys_ask(&me->sys, ask_top, ask_end, KGUI_FAULT_UNSENT,
-                     kgui_fault_send_words((uint8_t)why));
-        kgui_ring_cancel(&me->glass);
-        kgui_ring_cut(&me->glass);
-        kgui_ring_show(&me->glass, true);
-        gui_sheet_pair(me, KGUI_CARD_CLOSE, GUI_ACT_NEUTRAL, KGUI_CARD_RETRY, GUI_ACT_PRIMARY, false);
+        gui_ask_card(me, KGUI_FAULT_UNSENT, kgui_fault_send_words((uint8_t)why),
+                     KGUI_CARD_CLOSE, KGUI_CARD_RETRY, GUI_ACT_PRIMARY);
         if ( NULL != band )
         {
             kgui_sys_pill_at(me->sheet_card, KGUI_SYS_BAND_PILL_Y);
