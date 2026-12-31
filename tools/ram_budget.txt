@@ -79,6 +79,7 @@ s_large_pool           kqp.c                16512
 l_gui                  kgui_ao.c            14336
 l_console              console_ao.c         4096
 l_radio                radio_ao.c           4096
+l_storage              storage_ao.c         3072
 
 # What the libraries declare. Not kodeOS's to move; listed so that a version
 # bump that grows one of them is seen.
