@@ -1382,6 +1382,7 @@ _Static_assert(((sizeof(GUI_C5_SERVICE) - 1U) + (sizeof(KGUI_C5UP_QUERY) - 1U)
 typedef enum {
     GUI_INST_NONE = 0,   /**< No install is being decided or written. */
     GUI_INST_ASKING,     /**< AO_AppMgr has been asked what the install would evict. */
+    GUI_INST_CONSENT,    /**< The person is asked about an app with no copy that would go. */
     GUI_INST_WRITING     /**< The write was asked for. */
 } GuiInstall;
 
@@ -2381,6 +2382,9 @@ typedef struct {
     uint32_t  inst_ask_ms;   /**< khal_time_ms() when the question last went out. */
     bool      inst_out;      /**< A question is out and AO_AppMgr's end of it has not come: none is asked until it does, or is lost (GUI_EVICT_LOST_MS). */
     bool      inst_retry;    /**< A busy answer is to be asked again.        */
+    char      lose_name[KODE_APP_EVICT_MAX][KODE_APP_PROJECT_MAX]; /**< The apps that would go and have no copy on the card. */
+    uint8_t   lose_n;        /**< How many of them the answer named.         */
+    uint8_t   lose_at;       /**< The one the person is asked about.         */
     uint32_t  inst_again_ms; /**< khal_time_ms() at which that happens.      */
     bool      btn_dead;      /**< The press on the answer button began while its card refused input: its click answers nothing. */
     bool      bot_card_ok;   /**< The press of BOT now down began on a system card that took input: only such a press closes it by home. */
@@ -3912,6 +3916,9 @@ static void gui_launch_tick(Gui * const me);
 static uint32_t gui_launch_wait(uint32_t next);
 static void gui_evict_tick(Gui * const me);
 static void gui_evict_end(Gui * const me, AppEvictEndEvt const * const e);
+static void gui_evict_entry(Gui * const me, AppEvictEntryEvt const * const v);
+static void gui_lose_fill(Gui * const me);
+static void gui_lose_confirm(Gui * const me);
 static void gui_last_follow_offset(Gui * const me);
 static GuiEntry const *gui_entry_named(Gui const * const me, const char *name);
 static void gui_show_write(Gui * const me, const AppProgressEvt *p);
@@ -13682,6 +13689,11 @@ static void gui_details_act(Gui * const me, kgui_details_pill_t which)
     }
     else if ( gui_remove_name(me, &target) )
     {
+        if ( GUI_INST_CONSENT == me->inst_stage )
+        {
+            /* A question another card covered: its install is given up. */
+            gui_install_clear(me);
+        }
         (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
         me->rm_busy = true;
         gui_sheet_open_kind(me, GUI_SHEET_REMOVE);
@@ -14569,6 +14581,10 @@ static const char *gui_launch_word(Gui const * const me)
     {
         word = "asking";
     }
+    else if ( GUI_INST_CONSENT == me->inst_stage )
+    {
+        word = "asking before an app goes";
+    }
     else if ( GUI_INST_WRITING == me->inst_stage )
     {
         word = "writing";
@@ -14668,6 +14684,7 @@ static void gui_evict_ask(Gui * const me)
     {
         me->inst_ask_ms = khal_time_ms();
         me->inst_out    = true;
+        me->lose_n      = 0U;
         if ( !appmgr_evict_query(me->inst_size, me->inst_project, &me->super) )
         {
             me->inst_out = false;
@@ -14795,13 +14812,99 @@ static void gui_evict_end(Gui * const me, AppEvictEndEvt const * const e)
     }
     else
     {
-        /* Room is made and nobody is asked (it loads, and that
-         * is it). AO_AppMgr evicts the apps the card holds a copy of; one
-         * it must evict that has none yet is copied first, with the write
-         * said at 0 % while it is, and the install goes on by itself. */
-        KLOG_N(TAG, "install: %u app(s) make room for %s", (unsigned)e->victims,
-               me->write_name);
-        gui_install_write(me);
+        /* Room is made with no question for the apps the card holds a copy
+         * of; for each one with none the person is asked first. */
+        KLOG_N(TAG, "install: %u app(s) make room for %s, %u with no copy", (unsigned)e->victims,
+               me->inst_file, (unsigned)me->lose_n);
+        if ( 0U < me->lose_n )
+        {
+            me->inst_stage = GUI_INST_CONSENT;
+            me->lose_at    = 0U;
+            gui_sheet_open_kind(me, GUI_SHEET_REMOVE);
+        }
+        else
+        {
+            gui_install_write(me);
+        }
+    }
+}
+
+/**
+ * @brief One app the install would evict: keep its name when the card holds
+ *        no copy of it.
+ *
+ * @param me The AO.
+ * @param v  The app.
+ */
+static void gui_evict_entry(Gui * const me, AppEvictEntryEvt const * const v)
+{
+    if ( (GUI_INST_ASKING == me->inst_stage) && !v->on_card && (KODE_APP_EVICT_MAX > me->lose_n)
+        && (strcmp(v->name, me->inst_project) != 0) )
+    {
+        (void)snprintf(me->lose_name[me->lose_n], sizeof(me->lose_name[me->lose_n]), "%s", v->name);
+        ++me->lose_n;
+    }
+}
+
+/**
+ * @brief Write the question before an app with no copy makes room: Keep and
+ *        a red Remove.
+ *
+ * Keep and every other way out of the card give the install up
+ * (gui_install_clear(), in the card's exit).
+ *
+ * @param me The AO.
+ */
+static void gui_lose_fill(Gui * const me)
+{
+    const char * const    project = me->lose_name[me->lose_at];
+    const GuiFace * const face    = gui_face_by_project(me, project);
+    const char           *name    = project;
+    char                  title[KGUI_DTEXT_TITLE_MAX];
+
+    if ( NULL != face )
+    {
+        name = face->name;
+    }
+    me->sheet_locked = false;
+    (void)snprintf(title, sizeof(title), "Remove %s?", name);
+    gui_frame_begin(me);
+    gui_ask_card(me, title, KGUI_DTEXT_LOSE_BODY, KGUI_DTEXT_KEEP, KGUI_DTEXT_REMOVE, GUI_ACT_DANGER);
+}
+
+/**
+ * @brief The app on the card may go: ask about the next one, or write.
+ *
+ * @param me The AO.
+ */
+static void gui_lose_confirm(Gui * const me)
+{
+    if ( me->pair_done )
+    {
+        KLOG_D(TAG, "install: the answer is taken already");
+    }
+    else
+    {
+        me->pair_done = true;
+        KLOG_N(TAG, "install: %s may go", me->lose_name[me->lose_at]);
+        ++me->lose_at;
+        if ( me->lose_at < me->lose_n )
+        {
+            gui_sheet_refill(me);
+        }
+        else
+        {
+            /* The question was about no row; the write is about the file's. */
+            for ( uint8_t i = 0U; i < me->row_count; ++i )
+            {
+                if ( (GUI_ROW_FILE == me->rows[i].kind)
+                    && (strcmp(gui_row_name(me, i), me->inst_file) == 0) )
+                {
+                    me->sheet_row = (int8_t)i;
+                }
+            }
+            gui_install_write(me);
+        }
     }
 }
 
@@ -21088,8 +21191,16 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
         }
         case GUI_SHEET_REMOVE:
         case GUI_SHEET_REMOVING: {
-            /* Delete, and Retry on the card that says it did not end well. */
-            gui_remove_confirm(me);
+            /* Delete, and Retry on the card that says it did not end well;
+             * or Remove, of an app that makes room for another. */
+            if ( GUI_INST_CONSENT == me->inst_stage )
+            {
+                gui_lose_confirm(me);
+            }
+            else
+            {
+                gui_remove_confirm(me);
+            }
             break;
         }
         case GUI_SHEET_RESET: {
@@ -23578,8 +23689,16 @@ static void gui_sheet_fill(Gui * const me)
             break;
         }
         case GUI_SHEET_REMOVE: {
-            /* THE QUESTION before the erase (gui_remove_fill()). */
-            gui_remove_fill(me);
+            /* THE QUESTION before the erase (gui_remove_fill()), or before
+             * an app makes room for another (gui_lose_fill()). */
+            if ( GUI_INST_CONSENT == me->inst_stage )
+            {
+                gui_lose_fill(me);
+            }
+            else
+            {
+                gui_remove_fill(me);
+            }
             break;
         }
         case GUI_SHEET_REMOVING: {
@@ -38884,9 +39003,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
         }
         case APP_EVICT_ENTRY_SIG: {
             /* The answer to the question a file's install asked, posted to
-             * this AO alone: one app that writing it would evict. The
-             * install is decided by the end alone, so the entry is
-             * dropped. */
+             * this AO alone: one app that writing it would evict. */
+            gui_evict_entry(me, Q_EVT_CAST(AppEvictEntryEvt));
             status = Q_HANDLED();
             break;
         }
@@ -42593,6 +42711,12 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             }
             /* Kody on the fault notice stands still with the card gone. */
             gui_fault_kody_still(me);
+            if ( GUI_INST_CONSENT == me->inst_stage )
+            {
+                /* The app stays, so the install has no room. */
+                KLOG_N(TAG, "install: %s is not written; the app stays", me->inst_file);
+                gui_install_clear(me);
+            }
             /* And so does the edge of a Delete. */
             if ( GUI_SHEET_REMOVING == me->sheet )
             {

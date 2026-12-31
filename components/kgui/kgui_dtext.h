@@ -19,6 +19,8 @@ extern "C" {
 #define KGUI_DTEXT_DELETE_BODY "It's deleted with its files." /**< The body of the question before Delete. */
 #define KGUI_DTEXT_DELETE      "Delete"                       /**< The details' red pill and the question's. */
 #define KGUI_DTEXT_KEEP        "Keep"                         /**< The question's left pill: nothing is done. */
+#define KGUI_DTEXT_LOSE_BODY   "There's no copy on the microSD card." /**< The body of the question before an app makes room for another. */
+#define KGUI_DTEXT_REMOVE      "Remove"                       /**< ...and its red pill. */
 #define KGUI_DTEXT_GONE_LINE   "It's no longer in Apps."      /**< The body of the details of an app that has left the list. */
 
 #define KGUI_DTEXT_TITLE_MAX   64U  /**< A Delete card's title, terminator included: the longest words and a 31 character name. */
