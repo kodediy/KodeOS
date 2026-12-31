@@ -117,6 +117,14 @@ void kgui_ring_place(kgui_ring_t *r, int32_t x, int32_t y);
 void kgui_ring_show(kgui_ring_t *r, bool show);
 
 /**
+ * @brief Whether a ring can be seen now.
+ *
+ * @param r The ring.
+ * @return true when it is shown and so is everything it stands on.
+ */
+bool kgui_ring_on_glass(const kgui_ring_t *r);
+
+/**
  * @brief Empty the ring.
  *
  * @param r The ring.
