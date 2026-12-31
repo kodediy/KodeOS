@@ -368,6 +368,12 @@ bool kgui_osrel_row_installs(kgui_osrel_row_t row)
     return (KGUI_OSREL_ROW_CARD == row) || (KGUI_OSREL_ROW_AVAILABLE == row);
 }
 
+bool kgui_osrel_row_opens(kgui_osrel_row_t row)
+{
+    return kgui_osrel_row_installs(row) || (KGUI_OSREL_ROW_CHARGE == row)
+           || (KGUI_OSREL_ROW_OFFLINE == row);
+}
+
 bool kgui_osrel_row_asks(kgui_osrel_row_t row)
 {
     return (KGUI_OSREL_ROW_CURRENT == row) || (KGUI_OSREL_ROW_FAILED == row);
@@ -388,19 +394,19 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
     switch ( row )
     {
         case KGUI_OSREL_ROW_CARD: {
-            (void)snprintf(out, size, "Update on the card");
+            (void)snprintf(out, size, "On the card");
             break;
         }
         case KGUI_OSREL_ROW_AVAILABLE: {
-            (void)snprintf(out, size, "kodeOS %s available", ver);
+            (void)snprintf(out, size, "%s available", ver);
             break;
         }
         case KGUI_OSREL_ROW_CHARGE: {
-            (void)snprintf(out, size, "Charge to install kodeOS %s", ver);
+            (void)snprintf(out, size, "Charge to install");
             break;
         }
         case KGUI_OSREL_ROW_CURRENT: {
-            (void)snprintf(out, size, "kodeOS is up to date");
+            (void)snprintf(out, size, "Up to date");
             break;
         }
         case KGUI_OSREL_ROW_CHECKING: {
@@ -412,7 +418,7 @@ void kgui_osrel_row_text(kgui_osrel_row_t row, const char *version, char *out, s
             break;
         }
         case KGUI_OSREL_ROW_FAILED: {
-            (void)snprintf(out, size, "Could not check");
+            (void)snprintf(out, size, "Couldn't check. Retry");
             break;
         }
         case KGUI_OSREL_ROW_NONE:

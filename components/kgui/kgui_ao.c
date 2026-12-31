@@ -28,6 +28,7 @@
 #include "kdrv_cw2217.h"   /* the gauge's field ids: the About sheet's temp */
 #include "kapp_data.h"     /* the icon's size and layout, and app.json's limits */
 #include "kdrv_kfw.h"      /* what an update asks AO_AppMgr to write, and from */
+#include "kdrv_sd.h"       /* why a card is not mounted */
 #include "kdrv_slot.h"     /* what this image says about itself: the version */
 #include "kdrv_wifi.h"
 #include "khal_identity.h"  /* the board's own name, on two sheets */
@@ -40,6 +41,7 @@
 #include "kui_gesture.h"  /* the recognizer: a press's first pixels, a tap or a drag */
 #include "kui_drag.h"     /* the page that follows a finger and lands on a spring */
 #include "kui_glass.h"   /* the glass's corners */
+#include "kgui_about.h"    /* what the card's row and the name's card say */
 #include "kgui_assets.h"   /* Kody's pack: the scenes and the roles */
 #include "kgui_charge.h"   /* what the cable is doing, in words */
 #include "kgui_frames.h"   /* the motions, timed by the frames handed to the panel */
@@ -292,6 +294,8 @@ typedef enum {
     GUI_SHEET_RESETTING,  /* the wait for AO_Boot, then why it did not happen */
     GUI_SHEET_UPDATE,     /* a newer kodeOS, offered at boot */
     GUI_SHEET_FORGET,     /* "Forget <network>?" and "Forget all devices?" */
+    GUI_SHEET_TECH,       /* About's Technical page */
+    GUI_SHEET_NAME,       /* the board's name, whole */
     GUI_SHEET_FAULT       /* "kodeOS restarted": the fault notice */
 } GuiSheet;
 
@@ -312,7 +316,7 @@ static const char *gui_sheet_kind_name(GuiSheet kind)
         "none", "wifi", "ble", "screen", "bat", "about", "more", "time",
         "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
         "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
-        "reset", "resetting", "update", "forget", "fault"
+        "reset", "resetting", "update", "forget", "tech", "name", "fault"
     };
     _Static_assert((sizeof(NAMES) / sizeof(NAMES[0])) == ((size_t)GUI_SHEET_FAULT + 1U),
                    "one name per GuiSheet, in the enum's order");
@@ -347,8 +351,8 @@ typedef struct {
  *
  * THE TABLE: a write in flight, the failure of one, a pairing, an app that
  * stopped, a battery that is critical, the ending, the factory reset's
- * question and its wait, a newer kodeOS, the question before forgetting and
- * kodeOS's own fault. Every question about which
+ * question and its wait, a newer kodeOS, the question before forgetting, the
+ * board's name and kodeOS's own fault. Every question about which
  * cards are system cards is asked of it, through this function.
  *
  * @param kind Which sheet.
@@ -367,6 +371,7 @@ static const GuiSysCard *gui_syscard_of(GuiSheet kind)
         { GUI_SHEET_RESETTING, false },
         { GUI_SHEET_UPDATE,    true  },
         { GUI_SHEET_FORGET,    false },
+        { GUI_SHEET_NAME,      false },
         { GUI_SHEET_FAULT,     true  },
     };
     const GuiSysCard *found = NULL;
@@ -428,6 +433,7 @@ static bool gui_sheet_is_page(GuiSheet kind)
         case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
         case GUI_SHEET_TEST:
+        case GUI_SHEET_TECH:
         case GUI_SHEET_KODY: {
             page = true;
             break;
@@ -1483,8 +1489,11 @@ typedef enum {
 #define GUI_TAG_ABOUT_UPTIME  62U   /* how long this boot has lasted        */
 #define GUI_TAG_ABOUT_UPDATE  63U   /* update kodeOS: the card or the service */
 #define GUI_TAG_ABOUT_RESET   64U   /* ask for the factory reset            */
-#define GUI_TAG_ABOUT_TECH    65U   /* show or hide the technical rows      */
+#define GUI_TAG_ABOUT_TECH    65U   /* open the Technical page              */
 #define GUI_TAG_KODY_UPDATE   66U   /* fetch Kody's official pack           */
+#define GUI_TAG_ABOUT_NAME    67U   /* read the board's name whole          */
+#define GUI_TAG_ABOUT_WIFI    68U   /* the C5 is too old: to the Wi-Fi page */
+#define GUI_TAG_ABOUT_READ    69U   /* a row of About that is only read     */
 #define GUI_TAG_MORE          70U   /* +GuiMore: the row of More that opens a page */
 #define GUI_TAG_MORE_SCREEN   70U   /* More's Screen row                    */
 #define GUI_TAG_MORE_BAT      71U   /* More's Battery row                   */
@@ -1564,7 +1573,7 @@ typedef struct {
 /**
  * @brief The pages that open over another page and the page each goes back
  *        to: More's pages (Wi-Fi, Bluetooth, Battery, Time, Kody,
- *        Self-test, About), Screen's auto-lock times, and the Wi-Fi
+ *        Self-test, About), About's Technical, Screen's auto-lock times, and the Wi-Fi
  *        page's keypad, which is no list and goes back the same way (to
  *        the row that opened it: me->kbd_door, not the door written here).
  *
@@ -1588,6 +1597,8 @@ static const GuiListPage s_list_pages[] = {
       "Settings" },
     { GUI_SHEET_ABOUT,    GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_ABOUT,
       "Settings" },
+    { GUI_SHEET_TECH,     GUI_SHEET_ABOUT,  (uint16_t)GUI_TAG_ABOUT_TECH,
+      "About" },
     { GUI_SHEET_AUTOLOCK, GUI_SHEET_MORE,   (uint16_t)GUI_TAG_SCREEN_LOCK,
       "Settings" },
     { GUI_SHEET_KEYPAD,   GUI_SHEET_WIFI,   (uint16_t)GUI_TAG_WIFI_HIDDEN,
@@ -3068,7 +3079,6 @@ typedef struct {
     lv_obj_t *level_title;   /**< Apps: the folder's title and the arrow back. */
     lv_obj_t *page_title;    /**< A settings page: its title and the arrow back. */
     bool     radio_from_more; /**< The Wi-Fi or Bluetooth page was opened from Settings' list. */
-    bool     about_tech;     /**< About shows its technical rows. */
     bool     bat_from_cc;    /**< The Battery page was opened from the
                                *   control centre's circle: it stands alone
                                *   there, and closing it goes back to the
@@ -3111,6 +3121,9 @@ typedef struct {
     bool     keep_gate_open; /**< The link may speak: radio_boot_release() went. */
     bool     keep_listed;    /**< The card's first listing has ended. */
     bool     sd_known;       /**< AO_Storage has answered at least once.    */
+    bool     sd_in;          /**< A card is in the slot and did not mount.  */
+    bool     sd_room_known;  /**< Its volume said how much room is left.    */
+    uint32_t sd_free_kb;     /**< That room, in kibibytes.                  */
     uint32_t sd_card_mb;     /**< How big the CARD is, as it identified
                                *   itself; 0 when it did not say. Not the
                                *   volume's size - a card is not obliged to
@@ -3602,6 +3615,8 @@ static void gui_ble_switch(Gui * const me);
 static void gui_bat_fill(Gui * const me);
 static void gui_bat_refresh(Gui * const me);
 static void gui_about_fill(Gui * const me);
+static void gui_tech_fill(Gui * const me);
+static void gui_name_fill(Gui * const me);
 static void gui_about_act(Gui * const me, uint16_t tag);
 static GuiEntry const *gui_os_card_image(Gui const * const me);
 static void gui_os_ask(Gui * const me, const char *why);
@@ -4463,7 +4478,7 @@ static void gui_dump(Gui * const me)
                    me->sd_known ? (me->sd_mounted ? "mounted" : "absent")
                                 : "asking",
                    file);
-            /* And what its Software update row says. */
+            /* And what its Update row says. */
             {
                 char words[KGUI_OSREL_TEXT_MAX];
 
@@ -16269,8 +16284,8 @@ static void gui_done_close(Gui * const me)
  *  is placed by its top-left corner. */
 #define TP_TARGET_HALF 20
 
-/** The most sheets a guided test gives back: the rail and one page over it. */
-#define GUI_TEST_SHEET_DEPTH 2U
+/** The most sheets a guided test gives back: the rail and two pages over it. */
+#define GUI_TEST_SHEET_DEPTH 3U
 
 /**
  * @brief Whether a sheet over the settings screen is one a finished guided
@@ -16300,6 +16315,7 @@ static bool gui_test_sheet_given_back(GuiSheet kind)
         case GUI_SHEET_WIFI:
         case GUI_SHEET_BLE:
         case GUI_SHEET_TEST:
+        case GUI_SHEET_TECH:
         case GUI_SHEET_KODY: {
             back = true;
             break;
@@ -21132,6 +21148,7 @@ static void gui_page_title_show(Gui * const me)
         case GUI_SHEET_BAT:   { title = "Battery";   break; }
         case GUI_SHEET_TIME:  { title = "Time";      break; }
         case GUI_SHEET_ABOUT: { title = "About";     break; }
+        case GUI_SHEET_TECH:  { title = "Technical"; break; }
         case GUI_SHEET_TEST:  { title = "Self-test"; break; }
         case GUI_SHEET_CHOICE: { title = gui_choice_title(me); break; }
         default:              { break; }
@@ -22958,8 +22975,8 @@ static void gui_lines_join(char *out, size_t size, const char *l1, const char *l
  * @param kind Which sheet.
  * @return true for a write, its failure, an app that stopped, a critical
  *         battery, a pairing, "Turn off?", the factory reset's two cards,
- *         a newer kodeOS, the question before forgetting and kodeOS's
- *         own fault.
+ *         a newer kodeOS, the question before forgetting, the board's name
+ *         and kodeOS's own fault.
  */
 static bool gui_sheet_framed(GuiSheet kind)
 {
@@ -22968,7 +22985,7 @@ static bool gui_sheet_framed(GuiSheet kind)
            || (GUI_SHEET_PAIRING == kind) || (GUI_SHEET_POWEROFF == kind)
            || (GUI_SHEET_RESET == kind) || (GUI_SHEET_RESETTING == kind)
            || (GUI_SHEET_UPDATE == kind) || (GUI_SHEET_FORGET == kind)
-           || (GUI_SHEET_FAULT == kind);
+           || (GUI_SHEET_NAME == kind) || (GUI_SHEET_FAULT == kind);
 }
 
 /**
@@ -23448,6 +23465,15 @@ static void gui_sheet_fill(Gui * const me)
             gui_about_fill(me);
             break;
         }
+        case GUI_SHEET_TECH: {
+            gui_tech_fill(me);
+            break;
+        }
+        case GUI_SHEET_NAME: {
+            /* THE BOARD'S NAME, whole (gui_name_fill()). */
+            gui_name_fill(me);
+            break;
+        }
         case GUI_SHEET_MORE: {
             gui_more_fill(me);
             break;
@@ -23714,7 +23740,9 @@ static bool gui_sheet_row_acts(Gui const * const me, uint16_t tag)
         case GUI_SHEET_ABOUT: {
             acts = ((uint16_t)GUI_TAG_ABOUT_UPDATE == tag)
                    || ((uint16_t)GUI_TAG_ABOUT_RESET == tag)
-                   || ((uint16_t)GUI_TAG_ABOUT_TECH == tag);
+                   || ((uint16_t)GUI_TAG_ABOUT_TECH == tag)
+                   || ((uint16_t)GUI_TAG_ABOUT_NAME == tag)
+                   || ((uint16_t)GUI_TAG_ABOUT_WIFI == tag);
             break;
         }
         case GUI_SHEET_TEST: {
@@ -23829,9 +23857,9 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             break;
         }
         case GUI_SHEET_ABOUT: {
-            /* Nothing on this page carries a value: Update writes the OS
-             * and Factory reset asks first, on the top button and a tap
-             * alike, and every other row is a reading. */
+            /* Nothing on this page carries a value: a row opens what it is
+             * about and Factory reset asks first, on the top button and a
+             * tap alike, and the others are readings. */
             if ( 0 == step )
             {
                 gui_about_act(me, tag);
@@ -29241,48 +29269,151 @@ static void gui_more_act(Gui * const me, uint16_t tag)
 }
 
 /**
- * @brief The About sheet: what this board is, and the one thing it can do
- *        about it.
+ * @brief Give a row's disc a colour of its own: the state it is in, or what
+ *        waits behind it.
  *
- * Its own function rather than a case body for the reason the Wi-Fi sheet is
- * one: it reads five owners' worth of state and needs the locals to say so.
- * Every row here is a reading except the last two, the verbs that change the
- * board: the OS update, and the factory reset, which asks first.
+ * @param row    The row gui_page_row() returned; NULL does nothing.
+ * @param ground The disc's colour.
+ * @param ink    Its glyph's colour.
+ */
+static void gui_row_state(lv_obj_t const * const row, lv_color_t ground, lv_color_t ink)
+{
+    if ( NULL != row )
+    {
+        lv_obj_t * const slot = lv_obj_find_by_name(row, "slot");
+
+        if ( NULL != slot )
+        {
+            lv_obj_set_style_bg_color(slot, ground, LV_PART_MAIN);
+        }
+        gui_row_tint(row, ink);
+    }
+}
+
+/**
+ * @brief About's Update row: whether there is a newer kodeOS, or what is
+ *        missing to know it or to install it.
  *
- * The disc wears the letter "k" instead of a glyph. There is no glyph_k and
- * there should not be: a letter a font already draws does not need to become
- * a 40 px image (kui.h says so where the glyphs are declared).
+ * An arrow stands where a press opens something: the update's card, or the
+ * Wi-Fi page while there is no network to ask with. The disc is yellow while
+ * there is something to install. A press on the answer, or on a failure,
+ * asks the service again.
+ *
+ * @param me The AO.
+ */
+static void gui_about_update_row(Gui * const me)
+{
+    char                   words[KGUI_OSREL_TEXT_MAX];
+    kgui_osrel_row_t const row  = gui_os_row(me);
+    kgui_pagerow_kind_t    kind = KGUI_PAGEROW_READ;
+    lv_obj_t              *obj  = NULL;
+
+    kgui_osrel_row_text(row, gui_os_version(me), words, sizeof(words));
+    if ( kgui_osrel_row_opens(row) )
+    {
+        kind = KGUI_PAGEROW_OPEN;
+    }
+    else
+    {
+        /* Nothing opens: nothing stands at its right. */
+    }
+    obj = gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Update", words, &kui_glyph_more_40,
+                       kind, false);
+    if ( (NULL != obj) && kgui_osrel_row_asks(row) )
+    {
+        /* It reads as an answer and it is pressed where it stands. */
+        me->sheet_reads &= ~((uint32_t)1U << (uint32_t)(me->sheet_n - 1U));
+        lv_obj_set_clickable(obj, true);
+    }
+    if ( kgui_osrel_row_installs(row) )
+    {
+        gui_row_state(obj, KUI_COLOR_ACTION, KUI_COLOR_TEXT);
+    }
+}
+
+/**
+ * @brief The About page: what this board is, whether there is a newer kodeOS,
+ *        the microSD card, and the way to Technical and to the factory reset.
+ *
+ * Every row says the state it is in, and only what opens something has an
+ * arrow. The factory reset is the last one, red and far from an idle thumb:
+ * it only opens the question (gui_reset_fill()).
+ *
+ * A C5 too old for this firmware puts its row first: joining a Wi-Fi network
+ * is what updates it, and the row goes there.
  *
  * @param me The AO.
  */
 static void gui_about_fill(Gui * const me)
 {
-    kdrv_slot_desc_t self;
-    const char *ver = (kdrv_running_desc(&self) == KODE_OK) ? self.version
-                                                            : "?";
-    char line[40];
+    kdrv_slot_desc_t        self;
+    const char             *ver  = "?";
+    char                    line[KGUI_ABOUT_CARD_MAX];
+    kgui_about_card_t const card = {
+        .known      = me->sd_known,
+        .mounted    = me->sd_mounted,
+        .in         = me->sd_in,
+        .room_known = me->sd_room_known,
+        .free_kb    = me->sd_free_kb,
+        .card_mb    = me->sd_card_mb,
+    };
 
-    (void)snprintf(line, sizeof(line), "v%s", ver);
-    gui_sheet_header(me, NULL, KUI_COLOR_OFF, "About", line);
-    gui_sheet_header_mono(me, "k", KUI_COLOR_TEXT_ON_BG);
-    (void)gui_sheet_row_plain(me, "kodeOS", line, KUI_COLOR_SURFACE);
-
-    /* The zone and Kody's pack are More's own rows now. */
-    (void)gui_sheet_row(me, "Name",
-                        khal_identity_valid() ? khal_identity_pretty()
-                                              : "Unknown",
-                        KUI_COLOR_SURFACE, &kui_glyph_info, NULL);
-
-    /* The radio's row is technical; the card stays, the part a person uses.
-     * A C5 too old for this firmware is everyone's business: the row shows
-     * then, and says so. */
+    gui_sheet_header(me, NULL, KUI_COLOR_OFF, "About", "");
     if ( me->c5_old )
     {
-        (void)snprintf(line, sizeof(line), "Update needed");
+        if ( me->wifi_linked )
+        {
+            /* The network is there: the update comes by itself. */
+            (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_READ, "Wi-Fi update", "On its way",
+                               &kui_glyph_wifi_30, KGUI_PAGEROW_READ, false);
+        }
+        else
+        {
+            (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_WIFI, "Wi-Fi update",
+                               "Join Wi-Fi to get it", &kui_glyph_wifi_30, KGUI_PAGEROW_OPEN,
+                               false);
+        }
     }
-    else if ( me->about_tech && me->c5_fw_known )
+    if ( khal_identity_valid() )
     {
-        (void)snprintf(line, sizeof(line), "ESP32-C5 \xC2\xB7 v%u.%u.%u",
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_NAME, "Name", khal_identity_serial(),
+                           &kui_glyph_info_30, KGUI_PAGEROW_OPEN, false);
+    }
+    else
+    {
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_READ, "Name", "Unknown",
+                           &kui_glyph_info_30, KGUI_PAGEROW_READ, false);
+    }
+    if ( kdrv_running_desc(&self) == KODE_OK )
+    {
+        ver = self.version;
+    }
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_READ, "kodeOS", ver, &kui_glyph_chip_30,
+                       KGUI_PAGEROW_READ, false);
+    gui_about_update_row(me);
+    kgui_about_card_text(&card, line, sizeof(line));
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_CARD, "microSD card", line, &kui_glyph_sd,
+                       KGUI_PAGEROW_READ, false);
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_TECH, "Technical", "For support",
+                       &kui_glyph_tool_40, KGUI_PAGEROW_OPEN, false);
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_RESET, KGUI_RESET_ROW, NULL,
+                          GUI_ACT_DANGER);
+}
+
+/**
+ * @brief The Technical page: what support asks for, all of it only read.
+ *
+ * @param me The AO.
+ */
+static void gui_tech_fill(Gui * const me)
+{
+    char    line[40];
+    uint8_t m[KHAL_ID_MAC_LEN];
+
+    gui_sheet_header(me, NULL, KUI_COLOR_OFF, "Technical", "");
+    if ( me->c5_fw_known )
+    {
+        (void)snprintf(line, sizeof(line), "ESP32-C5 \xC2\xB7 %u.%u.%u",
                        (unsigned)me->c5_fw[0], (unsigned)me->c5_fw[1],
                        (unsigned)me->c5_fw[2]);
     }
@@ -29292,113 +29423,67 @@ static void gui_about_fill(Gui * const me)
          * told us anything, and a version of zero would be a claim. */
         (void)snprintf(line, sizeof(line), "ESP32-C5 \xC2\xB7 off");
     }
-    if ( me->about_tech || me->c5_old )
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_RADIO, "Wi-Fi chip", line,
+                       &kui_glyph_wifi_30, KGUI_PAGEROW_READ, false);
+    if ( khal_identity_mac(m) == KODE_OK )
     {
-        (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_RADIO, GUI_RADIO_NAME, line,
-                           &kui_glyph_radio, KGUI_PAGEROW_READ, false);
-    }
-
-    if ( !me->sd_known )
-    {
-        (void)snprintf(line, sizeof(line), "Asking...");
-    }
-    else if ( !me->sd_mounted )
-    {
-        (void)snprintf(line, sizeof(line), "No card");
-    }
-    else if ( 0U == me->sd_card_mb )
-    {
-        /* Mounted, and the card would not say how big it is - which is what
-         * a counterfeit card does, and worth showing as itself. */
-        (void)snprintf(line, sizeof(line), "Ready");
+        (void)snprintf(line, sizeof(line), "%02X:%02X:%02X:%02X:%02X:%02X",
+                       m[0], m[1], m[2], m[3], m[4], m[5]);
     }
     else
     {
-        /* THE CARD'S SIZE, which is what the row is called. It used to be
-         * the mounted volume's, and on a card whose FAT does not span it
-         * that is a different number entirely: this row read 0.4 GB while
-         * the boot log said 29818MB of card (2026-09-15). Tenths of a
-         * gibibyte, the unit every desktop shows a card in - the megabytes
-         * the card counts in are mebibytes too, so this is one division. */
-        uint32_t const tenths = (me->sd_card_mb * 10U) / 1024U;
-
-        (void)snprintf(line, sizeof(line), "%u.%u GB",
-                       (unsigned)(tenths / 10U), (unsigned)(tenths % 10U));
+        (void)snprintf(line, sizeof(line), "Unknown");
     }
-    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_CARD, "microSD card", line, &kui_glyph_sd,
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_READ, "MAC", line, &kui_glyph_info_30,
                        KGUI_PAGEROW_READ, false);
-
-    if ( gui_sheet_row_plain(me, "Technical", me->about_tech ? "Hide" : "Show",
-                            KUI_COLOR_SURFACE) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_TECH;
-    }
-    if ( me->about_tech )
-    {
-        uint8_t m[6];
-
-        if ( khal_identity_mac(m) == KODE_OK )
-        {
-            (void)snprintf(line, sizeof(line),
-                           "%02X:%02X:%02X:%02X:%02X:%02X",
-                           m[0], m[1], m[2], m[3], m[4], m[5]);
-        }
-        else
-        {
-            (void)snprintf(line, sizeof(line), "Unknown");
-        }
-        (void)gui_sheet_row_plain(me, "MAC", line, KUI_COLOR_SURFACE);
-    }
-
-    if ( me->about_tech )
-    {
-        (void)gui_sheet_row_plain(me, "Last start", gui_boot_reason_name(),
-                                  KUI_COLOR_SURFACE);
-
-        gui_uptime_text(line, sizeof(line));
-        if ( gui_sheet_row_plain(me, "Up for", line, KUI_COLOR_SURFACE) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_UPTIME;
-        }
-    }
-
-    /* The verb that changes the board, LAST on purpose: the entry rings row
-     * 0, so the row the top button would fire without anybody aiming at it
-     * is the first one - and a press that rewrites the operating system is
-     * not a press to leave under an idle thumb. It says what it would act on
-     * rather than greying itself out: a row that can explain its own refusal
-     * is worth more than a row that only refuses (rule 6). */
-    {
-        char                   words[KGUI_OSREL_TEXT_MAX];
-        kgui_osrel_row_t const row  = gui_os_row(me);
-        GuiActRole             role = GUI_ACT_SECONDARY;
-
-        /* The card's image, or the release the update service named, or why
-         * there is neither (kgui_osrel_row()). */
-        kgui_osrel_row_text(row, gui_os_version(me), words, sizeof(words));
-        if ( kgui_osrel_row_installs(row) )
-        {
-            /* The card's one yellow pill, and only while it can act. */
-            role = GUI_ACT_PRIMARY;
-        }
-        (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Software update", words,
-                              role);
-    }
-
-    /* The factory reset, under Update and red like Delete: it only opens the
-     * question (gui_reset_fill()), which says what goes before anything is
-     * asked of AO_Boot. */
-    (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_RESET, KGUI_RESET_ROW, NULL,
-                          GUI_ACT_DANGER);
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_READ, "Last start", gui_boot_reason_name(),
+                       &kui_glyph_power_30, KGUI_PAGEROW_READ, false);
+    gui_uptime_text(line, sizeof(line));
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_UPTIME, "On for", line, &kui_glyph_clock_30,
+                       KGUI_PAGEROW_READ, false);
 }
 
 /**
- * @brief The top button on one About row.
+ * @brief The board's name, whole: on two lines, with an OK that goes back to
+ *        About.
  *
- * Three rows answer it: Technical shows or hides its rows, Software update
- * raises the update card for the card's kodeOS image or the release the update
- * service named (or asks that service again when there is nothing to
- * install), and Factory reset raises its question.
+ * @param me The AO.
+ */
+static void gui_name_fill(Gui * const me)
+{
+    char name[KGUI_ABOUT_NAME_MAX];
+
+    me->sheet_locked = false;
+    kgui_about_name_lines(khal_identity_serial(), name, sizeof(name));
+    gui_frame_begin(me);
+    gui_tell_card(me, name, KGUI_ABOUT_NAME_WHAT);
+}
+
+/**
+ * @brief From About to the Wi-Fi page: Settings takes the card, and its Wi-Fi
+ *        page opens over it, so the way back is Settings' own.
+ *
+ * @param me The AO, About its sheet.
+ */
+static void gui_about_to_wifi(Gui * const me)
+{
+#if CONFIG_KODEOS_WIFI
+    me->radio_from_more = true;
+    gui_sheet_open_kind(me, GUI_SHEET_MORE);
+    gui_sheet_open_kind(me, GUI_SHEET_WIFI);
+#else
+    /* No Wi-Fi in the build: no row of About asks for it. */
+    (void)me;
+#endif
+}
+
+/**
+ * @brief The top button on one About row, or a tap on it.
+ *
+ * Name shows the whole name, Technical opens its page and Factory reset raises
+ * its question. Update raises the update card for the card's kodeOS image or
+ * the release the update service named, goes to the Wi-Fi page while there is
+ * no network, and otherwise asks that service again.
  *
  * @param me  The AO.
  * @param tag What that row is about.
@@ -29407,8 +29492,17 @@ static void gui_about_act(Gui * const me, uint16_t tag)
 {
     if ( (uint16_t)GUI_TAG_ABOUT_TECH == tag )
     {
-        me->about_tech = !me->about_tech;
-        gui_sheet_refill(me);
+        gui_sheet_open_kind(me, GUI_SHEET_TECH);
+        return;
+    }
+    if ( (uint16_t)GUI_TAG_ABOUT_NAME == tag )
+    {
+        gui_sheet_open_kind(me, GUI_SHEET_NAME);
+        return;
+    }
+    if ( (uint16_t)GUI_TAG_ABOUT_WIFI == tag )
+    {
+        gui_about_to_wifi(me);
         return;
     }
     if ( (uint16_t)GUI_TAG_ABOUT_RESET == tag )
@@ -29430,7 +29524,12 @@ static void gui_about_act(Gui * const me, uint16_t tag)
         gui_sheet_refill(me);
         return;
     }
-    if ( !kgui_osrel_row_installs(row) && (KGUI_OSREL_ROW_CHARGE != row) )
+    if ( KGUI_OSREL_ROW_OFFLINE == row )
+    {
+        gui_about_to_wifi(me);
+        return;
+    }
+    if ( !kgui_osrel_row_opens(row) )
     {
         return;     /* the row already says why there is nothing to do */
     }
@@ -29467,9 +29566,10 @@ static void gui_about_act(Gui * const me, uint16_t tag)
  *     seconds: about thirty lines per period, enough to break a screenshot
  *     mid-stream. The GUI asks for the one number it cannot get any other
  *     way and nothing more.
- *   - About, every GUI_SET_RSSI_MS, for the uptime - the one row on that
- *     page that is different every time it is looked at - and for the C5's
- *     state while AO_Radio has had no room for the page's first question.
+ *   - About's Technical, every GUI_SET_RSSI_MS, for the uptime - the one row
+ *     on that page that is different every time it is looked at - and, as
+ *     About, for the C5's state while AO_Radio has had no room for the page's
+ *     first question.
  *   - Wi-Fi, every tick, for the countdown on the Kode online row while the
  *     channel waits: it only compares two integers, and writes the line when
  *     the seconds changed.
@@ -29524,7 +29624,8 @@ static void gui_sheet_tick(Gui * const me)
             period = GUI_BAT_TEMP_MS;
             break;
         }
-        case GUI_SHEET_ABOUT: {
+        case GUI_SHEET_ABOUT:
+        case GUI_SHEET_TECH: {
             period = GUI_SET_RSSI_MS;
             break;
         }
@@ -29608,12 +29709,13 @@ static void gui_sheet_tick(Gui * const me)
                                     (uint16_t)KDRV_CW_TEMP_C2, 0);
                 break;
             }
-            case GUI_SHEET_ABOUT: {
+            case GUI_SHEET_ABOUT:
+            case GUI_SHEET_TECH: {
                 uint8_t const idx =
                     gui_sheet_find(me, (uint16_t)GUI_TAG_ABOUT_UPTIME);
 
                 /* One line rewritten in place, never a rebuild: the page is
-                 * eight rows of facts and throwing them all away twice a
+                 * four rows of facts and throwing them all away twice a
                  * minute to advance a clock would move the ring with them. */
                 if ( (uint8_t)GUI_SHEET_ROWS_MAX > idx )
                 {
@@ -39289,6 +39391,10 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 me->sd_known   = true;
                 me->sd_mounted = s->mounted;
                 me->sd_card_mb = s->card_mb;
+                me->sd_in      = ((uint8_t)KDRV_SD_WHY_NO_FAT == s->why)
+                                 || ((uint8_t)KDRV_SD_WHY_FAILED == s->why);
+                me->sd_room_known = s->usage_known;
+                me->sd_free_kb    = s->free_kb;
                 if ( GUI_SHEET_ABOUT == me->sheet )
                 {
                     gui_sheet_refill(me);
@@ -39328,7 +39434,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             }
             me->radio_gave_up = r->gave_up;
             gui_c5_judged(me, r->c5_fit);
-            if ( (GUI_SHEET_ABOUT == me->sheet)
+            if ( (GUI_SHEET_ABOUT == me->sheet) || (GUI_SHEET_TECH == me->sheet)
                 || (((GUI_SHEET_WIFI == me->sheet) || (GUI_SHEET_BLE == me->sheet))
                     && ((was_relinking != me->radio_relinking)
                         || (was_gave_up != me->radio_gave_up))) )
@@ -42193,6 +42299,12 @@ static void gui_sheet_ask_first(Gui * const me)
         me->c5_state_owed = !radio_state_request();
 #endif
     }
+#if CONFIG_KODEOS_RADIO
+    if ( GUI_SHEET_TECH == me->sheet )
+    {
+        me->c5_state_owed = !radio_state_request();
+    }
+#endif
 }
 
 /**

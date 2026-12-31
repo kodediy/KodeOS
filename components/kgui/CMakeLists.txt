@@ -9,6 +9,7 @@ endif()
 
 idf_component_register(
     SRCS "kgui_ao.c"
+         "kgui_about.c"
          "kgui_assets.c"
          "kgui_curtain.c"
          "kgui_details.c"
