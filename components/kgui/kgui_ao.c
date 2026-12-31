@@ -35425,7 +35425,7 @@ static void gui_compass_words(Gui const * const me, char *out, size_t cap)
 {
     if ( KGUI_COMPASS_HAND_TURNING == me->compass.hand )
     {
-        (void)snprintf(out, cap, "Turn it every way, %u %%", (unsigned)me->compass_pct);
+        (void)snprintf(out, cap, "Turn every way, %u %%", (unsigned)me->compass_pct);
     }
     else if ( KGUI_COMPASS_HAND_LATE == me->compass.hand )
     {
