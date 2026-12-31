@@ -65,6 +65,7 @@
 #include "kgui_shelf.h"    /* the shelf of recents above the root: its discs and its list */
 #include "kgui_group.h"    /* the groups: the apps filed by their first category */
 #include "kgui_backbar.h"
+#include "kgui_pagerow.h"   /* what a row of a page does: the arrow, the switch, the tick, the action */
 #include "kgui_folder_art.h" /* the folders' drawings */
 #include "kgui_details.h" /* an app's details and the cards that remove it */
 #include "kgui_dtext.h"    /* the words of the details: size, build date, the line under the name */
@@ -2889,6 +2890,7 @@ typedef struct {
                                *   step.                                    */
     uint8_t   sheet_n;       /**< Rows in body.                             */
     uint8_t   sheet_sel;     /**< The ring's row.                           */
+    uint32_t  sheet_reads;   /**< The rows that are only read, a bit each: the cursor steps over them. */
     uint32_t  sheet_value_ms; /**< When a finger dragging a value row last
                                *   moved the level, khal_time_ms(). The
                                *   throttle GUI_LEVEL_DRAG_MS measures, and
@@ -3371,6 +3373,10 @@ static void gui_sheet_rest_take(Gui const * const me);
 static void gui_sheet_page_dress(Gui * const me);
 static void gui_sheet_pin_first(Gui * const me);
 static void gui_rail_follow(Gui * const me);
+static lv_obj_t *gui_page_row(Gui * const me, uint16_t tag, const char *name, const char *value,
+                              const void *glyph, kgui_pagerow_kind_t kind, bool on);
+static lv_obj_t *gui_page_action(Gui * const me, uint16_t tag, const char *words,
+                                 const char *value, GuiActRole role);
 static void gui_rail_dress(lv_obj_t *p, lv_color_t col, bool two, bool no_dsc);
 static void gui_rail_bar(lv_obj_t *bar, const void *glyph);
 static void gui_rail_glyph(lv_obj_t *img, const void *glyph);
@@ -20208,8 +20214,9 @@ static void gui_sheet_clear(Gui * const me)
      * LV_EVENT_SCROLL: gui_rail_follow() walks sheet_rows[0..sheet_n) from
      * it, and every one of them is freed by then. With no rows counted the
      * walk has nothing to touch. */
-    me->sheet_n   = 0U;
-    me->sheet_sel = 0U;
+    me->sheet_n     = 0U;
+    me->sheet_sel   = 0U;
+    me->sheet_reads = 0U;
     if ( NULL != me->page_title )
     {
         lv_obj_delete(me->page_title);
@@ -21564,8 +21571,8 @@ static void gui_rail_dress(lv_obj_t *p, lv_color_t col, bool two, bool no_dsc)
     {
         /* A row with no disc has no disc to ring: the cursor is the row's own
          * capsule, as kshell's rail draws it - dark under the pad's cursor
-         * with the yellow ring round it - and an action's capsule is its own
-         * colour all the time. */
+         * with the yellow ring round it. An action's capsule has its colour
+         * all the time (kgui_pagerow_action(), at the end). */
         text_x = KGUI_PAGE_RAIL_CAPSULE_PAD;
         text_w = KGUI_PAGE_RAIL_CAPSULE_W - (2 * KGUI_PAGE_RAIL_CAPSULE_PAD);
         lv_obj_set_width(p, KGUI_PAGE_RAIL_CAPSULE_W);
@@ -21574,14 +21581,6 @@ static void gui_rail_dress(lv_obj_t *p, lv_color_t col, bool two, bool no_dsc)
         lv_obj_set_style_bg_color(p, KUI_COLOR_SURFACE, GUI_SEL_CHECKED);
         lv_obj_set_style_bg_opa(p, LV_OPA_COVER, GUI_SEL_CHECKED);
         lv_obj_add_style(p, &kui_style_ring, LV_STATE_CHECKED);
-        if ( !plain )
-        {
-            lv_obj_set_style_bg_color(p, col, LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(p, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_bg_color(p, col, GUI_SEL_CHECKED);
-            ink_name = gui_ink_on(col);
-            ink_sub  = ink_name;
-        }
     }
     else
     {
@@ -21645,6 +21644,82 @@ static void gui_rail_dress(lv_obj_t *p, lv_color_t col, bool two, bool no_dsc)
         lv_label_set_long_mode(sub, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_height(sub, lv_font_get_line_height(&kui_font_body));
     }
+    if ( no_dsc && !plain )
+    {
+        kgui_pagerow_action(p, col, gui_ink_on(col), two);
+    }
+}
+
+/**
+ * @brief Add a row to a settings page: its disc, its name, its value and what
+ *        it does.
+ *
+ * The one way to ask for a row of a page. The disc is blue while @p on says
+ * that what the row is about is on and working, or that it is the one chosen;
+ * the arrow, the switch or the tick at its right follow @p kind
+ * (kgui_pagerow.h). A row that is only read takes no tap and the pad's cursor
+ * steps over it.
+ *
+ * @param me    The AO, its sheet a page.
+ * @param tag   What the row is about: gui_sheet_act() reads it back.
+ * @param name  The name.
+ * @param value The line under it; NULL centres the name.
+ * @param glyph What rides in the disc.
+ * @param kind  What a press does.
+ * @param on    On and working, or chosen.
+ * @return The row, or NULL when the page is full.
+ */
+static lv_obj_t *gui_page_row(Gui * const me, uint16_t tag, const char *name, const char *value,
+                              const void *glyph, kgui_pagerow_kind_t kind, bool on)
+{
+    lv_obj_t * const row = gui_sheet_row(me, name, value, KUI_COLOR_SURFACE, glyph, NULL);
+
+    if ( NULL != row )
+    {
+        uint8_t const at = (uint8_t)(me->sheet_n - 1U);
+
+        me->sheet_tag[at] = tag;
+        kgui_pagerow_set(row, kind, on);
+        if ( KGUI_PAGEROW_READ == kind )
+        {
+            me->sheet_reads |= (uint32_t)1U << at;
+            lv_obj_set_clickable(row, false);
+        }
+    }
+    return row;
+}
+
+/**
+ * @brief Add an action to a settings page: a capsule with its words in the
+ *        middle.
+ *
+ * Yellow for what the page is for, red for an ending, and the grey of a row
+ * for any other.
+ *
+ * @param me    The AO, its sheet a page.
+ * @param tag   What the row is about: gui_sheet_act() reads it back.
+ * @param words What it does.
+ * @param value The line under it; NULL centres the words.
+ * @param role  What the action is to its page.
+ * @return The row, or NULL when the page is full.
+ */
+static lv_obj_t *gui_page_action(Gui * const me, uint16_t tag, const char *words,
+                                 const char *value, GuiActRole role)
+{
+    lv_color_t ground = KUI_COLOR_SURFACE;
+    lv_obj_t  *row    = NULL;
+
+    if ( (GUI_ACT_PRIMARY == role) || (GUI_ACT_DANGER == role) )
+    {
+        ground = gui_action_ground(role);
+    }
+    row = gui_sheet_row_plain(me, words, value, ground);
+    if ( NULL != row )
+    {
+        me->sheet_tag[me->sheet_n - 1U] = tag;
+        kgui_pagerow_action(row, ground, gui_ink_on(ground), NULL != value);
+    }
+    return row;
 }
 
 /**
@@ -21834,7 +21909,93 @@ static lv_obj_t *gui_sheet_bar(Gui * const me, uint8_t pct, lv_color_t fill)
  */
 static bool gui_sheet_reads(Gui const * const me, uint8_t idx)
 {
-    return (idx < me->sheet_n) && ((uint16_t)GUI_TAG_BAT_VALUE == me->sheet_tag[idx]);
+    return (idx < me->sheet_n)
+           && (((uint16_t)GUI_TAG_BAT_VALUE == me->sheet_tag[idx])
+               || (0U != (me->sheet_reads & ((uint32_t)1U << idx))));
+}
+
+/**
+ * @brief Which side of the glass a row of a page has gone off.
+ *
+ * @param me  The AO.
+ * @param idx The row, one of the sheet's.
+ * @return -1 when its middle is above the page, 1 when it is under it, 0 when
+ *         the row is there to be read.
+ */
+static int8_t gui_sheet_row_side(Gui const * const me, uint8_t idx)
+{
+    lv_area_t ra;
+    int32_t   cy;
+    int8_t    side = 0;
+
+    lv_obj_get_coords(me->sheet_rows[idx], &ra);
+    cy = (ra.y1 + ra.y2) / 2;
+    if ( KGUI_PAGE_BODY_Y >= cy )
+    {
+        side = -1;
+    }
+    else if ( (KGUI_PAGE_BODY_Y + KGUI_PAGE_BODY_H) <= cy )
+    {
+        side = 1;
+    }
+    else
+    {
+        /* Between the title and the foot. */
+    }
+    return side;
+}
+
+/**
+ * @brief Scroll a page by one row when what comes next is only read.
+ *
+ * The cursor steps over a row that is only read, and the reader still has to
+ * see it: while the row the cursor goes to is off the glass, or there is none
+ * before the page's end, the pad moves the page and the ring stays on its
+ * row.
+ *
+ * @param me  The AO, its sheet a page.
+ * @param dir +1 down the page, -1 up it.
+ * @return true when the page moved; false when the cursor moves.
+ */
+static bool gui_sheet_read_on(Gui * const me, int8_t dir)
+{
+    int32_t room  = lv_obj_get_scroll_top(me->sheet_body);
+    int32_t to    = (int32_t)me->sheet_sel;
+    bool    moved = false;
+
+    if ( 0 < dir )
+    {
+        room = lv_obj_get_scroll_bottom(me->sheet_body);
+    }
+    if ( (0U == me->sheet_reads) || (0 >= room) || (me->sheet_sel >= me->sheet_n) )
+    {
+        return false;
+    }
+    if ( gui_sheet_row_side(me, me->sheet_sel) != dir )
+    {
+        /* The ring is on the glass, or behind: the row after it counts. */
+        do
+        {
+            to += dir;
+        } while ( (0 <= to) && ((int32_t)me->sheet_n > to)
+                  && gui_sheet_reads(me, (uint8_t)to) );
+    }
+    if ( (0 > to) || ((int32_t)me->sheet_n <= to) || (0 != gui_sheet_row_side(me, (uint8_t)to)) )
+    {
+        int32_t const pitch = KGUI_PAGE_RAIL_ROW_H + KGUI_PAGE_RAIL_GAP;
+        int32_t const from  = lv_obj_get_scroll_y(me->sheet_body);
+        int32_t       rest  = ((from - 1) / pitch) * pitch;
+
+        if ( 0 < dir )
+        {
+            rest = ((from / pitch) + 1) * pitch;
+        }
+        /* The next place where a row's top is at the page's. */
+        me->sheet_placed = true;
+        lv_obj_scroll_to_y(me->sheet_body, gui_scroll_clamp(me->sheet_body, rest), LV_ANIM_ON);
+        moved = true;
+    }
+    return moved;
 }
 
 /**
@@ -22018,13 +22179,17 @@ static void gui_sheet_ring_at(Gui * const me, uint8_t slot)
     if ( s_sheet_rest.paged )
     {
         /* The rail keeps the focused row at one height whatever the row's
-         * place in the list: there is no slot to keep. */
+         * place in the list: there is no slot to keep. A page whose first rows
+         * are only read opens on them, with the ring further down. */
+        int32_t at = 0;
+
         lv_obj_update_layout(me->sheet_body);
+        if ( !gui_sheet_reads(me, 0U) )
+        {
+            at = gui_rail_scroll_of(me->sheet_body, me->sheet_rows, me->sheet_n, me->sheet_sel);
+        }
         me->sheet_placed = true;
-        lv_obj_scroll_to_y(me->sheet_body,
-                           gui_rail_scroll_of(me->sheet_body, me->sheet_rows,
-                                              me->sheet_n, me->sheet_sel),
-                           LV_ANIM_OFF);
+        lv_obj_scroll_to_y(me->sheet_body, at, LV_ANIM_OFF);
         gui_rail_follow(me);
         return;
     }
@@ -25300,11 +25465,8 @@ static void gui_ble_fill(Gui * const me)
         const char * const sub = kgui_ble_pair_words(me->ble_pair_open, me->ble_pair_wait,
                                                      me->ble_linked);
 
-        if ( gui_sheet_row_plain(me, "Pair new device", sub,
-                                gui_action_ground(GUI_ACT_SECONDARY)) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_PAIR;
-        }
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_PAIR, "Pair new device", sub,
+                              GUI_ACT_SECONDARY);
     }
 
     /* Offered only when there is something to forget, and honest about the
@@ -25322,11 +25484,8 @@ static void gui_ble_fill(Gui * const me)
         }
         /* An action, not a choice: a capsule of its own colour with no
          * disc, as kshell's rail draws one. */
-        if ( gui_sheet_row_plain(me, "Forget all", refusal,
-                                gui_action_ground(GUI_ACT_TERTIARY)) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_FORGET;
-        }
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_FORGET, "Forget all", refusal,
+                              GUI_ACT_TERTIARY);
     }
 }
 
@@ -25762,32 +25921,30 @@ static void gui_bat_fill(Gui * const me)
     {
         /* Running off the cell, which is what the word already says. */
     }
-    if ( gui_sheet_row(me, flow, line,
-                      KUI_COLOR_SURFACE, me->vbus ? &kui_glyph_usb : &kui_glyph_battery,
-                      NULL) != NULL )
+    if ( me->vbus )
     {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BAT_FLOW;
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_FLOW, flow, line, &kui_glyph_usb,
+                           KGUI_PAGEROW_READ, false);
+    }
+    else
+    {
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_FLOW, flow, line, &kui_glyph_battery,
+                           KGUI_PAGEROW_READ, false);
     }
 
     (void)snprintf(line, sizeof(line), "%u.%02u V",
                    (unsigned)(me->vbat_mv / 1000U),
                    (unsigned)((me->vbat_mv % 1000U) / 10U));
-    if ( gui_sheet_row(me, "Voltage", line, KUI_COLOR_SURFACE, &kui_glyph_bolt,
-                      NULL) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BAT_VOLT;
-    }
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_VOLT, "Voltage", line, &kui_glyph_bolt,
+                       KGUI_PAGEROW_READ, false);
 
     /* Only once the gauge has answered. A temperature row reading 0 C on a
      * board that has never been asked is worse than no row at all. */
     if ( me->temp_known )
     {
         (void)snprintf(line, sizeof(line), "%d \xC2\xB0" "C", (int)me->temp_c);
-        if ( gui_sheet_row(me, "Temperature", line, KUI_COLOR_SURFACE, NULL,
-                          NULL) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BAT_TEMP;
-        }
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BAT_TEMP, "Temperature", line, NULL,
+                           KGUI_PAGEROW_READ, false);
     }
 }
 
@@ -28028,13 +28185,13 @@ static void gui_time_fill(Gui * const me)
     me->time_shown = gui_time_minute(me);
     if ( auto_row )
     {
-        const char *how = "By hand";
+        const char *how = "Off";
 
         if ( me->time_auto )
         {
-            how = "From the network";
+            how = "From Wi-Fi";
         }
-        gui_screen_row(me, (uint16_t)GUI_TAG_TIME_AUTO, "Set automatically", how,
+        gui_screen_row(me, (uint16_t)GUI_TAG_TIME_AUTO, "Automatic", how,
                        me->time_auto, true, &kui_glyph_wifi_30);
     }
     gui_screen_row(me, (uint16_t)GUI_TAG_TIME_ZONE, "Time zone",
@@ -28475,11 +28632,10 @@ static void gui_about_fill(Gui * const me)
          * told us anything, and a version of zero would be a claim. */
         (void)snprintf(line, sizeof(line), "ESP32-C5 \xC2\xB7 off");
     }
-    if ( (me->about_tech || me->c5_old)
-        && (gui_sheet_row(me, GUI_RADIO_NAME, line, KUI_COLOR_SURFACE, &kui_glyph_radio,
-                          NULL) != NULL) )
+    if ( me->about_tech || me->c5_old )
     {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_RADIO;
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_RADIO, GUI_RADIO_NAME, line,
+                           &kui_glyph_radio, KGUI_PAGEROW_READ, false);
     }
 
     if ( !me->sd_known )
@@ -28509,11 +28665,8 @@ static void gui_about_fill(Gui * const me)
         (void)snprintf(line, sizeof(line), "%u.%u GB",
                        (unsigned)(tenths / 10U), (unsigned)(tenths % 10U));
     }
-    if ( gui_sheet_row(me, "microSD card", line, KUI_COLOR_SURFACE, &kui_glyph_sd,
-                      NULL) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_CARD;
-    }
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_CARD, "microSD card", line, &kui_glyph_sd,
+                       KGUI_PAGEROW_READ, false);
 
     if ( gui_sheet_row_plain(me, "Technical", me->about_tech ? "Hide" : "Show",
                             KUI_COLOR_SURFACE) != NULL )
@@ -28568,21 +28721,15 @@ static void gui_about_fill(Gui * const me)
             /* The card's one yellow pill, and only while it can act. */
             role = GUI_ACT_PRIMARY;
         }
-        if ( gui_sheet_row_plain(me, "Software update", words,
-                                gui_action_ground(role)) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_UPDATE;
-        }
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_UPDATE, "Software update", words,
+                              role);
     }
 
     /* The factory reset, under Update and red like Delete: it only opens the
      * question (gui_reset_fill()), which says what goes before anything is
      * asked of AO_Boot. */
-    if ( gui_sheet_row_plain(me, KGUI_RESET_ROW, KGUI_RESET_ROW_SUB,
-                            gui_action_ground(GUI_ACT_DANGER)) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_RESET;
-    }
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_RESET, KGUI_RESET_ROW, KGUI_RESET_ROW_SUB,
+                          GUI_ACT_DANGER);
 }
 
 /**
@@ -29461,6 +29608,13 @@ static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed)
                 /* No answer on the glass. */
             }
         }
+        else if ( s_sheet_rest.paged && (me->sheet_sel < me->sheet_n)
+                  && (0 != gui_sheet_row_side(me, me->sheet_sel)) )
+        {
+            /* A finger or a reading took the ringed row off the glass: the
+             * press brings it back, and acts on nothing nobody sees. */
+            gui_sheet_select(me, me->sheet_sel);
+        }
         else
         {
             gui_sheet_act(me, me->sheet_sel, 0);
@@ -29512,6 +29666,13 @@ static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed)
                 (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
             }
         }
+        return;
+    }
+    if ( s_sheet_rest.paged
+        && (((KDRV_BTN_UP == b) && gui_sheet_read_on(me, -1))
+            || ((KDRV_BTN_DOWN == b) && gui_sheet_read_on(me, 1))) )
+    {
+        (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
         return;
     }
     /* Past the return above there is at least one row, so the wrap below can
@@ -33683,11 +33844,7 @@ static void gui_kody_fill(Gui * const me)
     }
     if ( NULL != word )
     {
-        if ( gui_sheet_row_plain(me, word, NULL,
-                                gui_action_ground(GUI_ACT_PRIMARY)) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_KODY_UPDATE;
-        }
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_KODY_UPDATE, word, NULL, GUI_ACT_PRIMARY);
     }
     if ( '\0' != gui_kody_note(me)[0] )
     {
@@ -35321,27 +35478,25 @@ static bool gui_rail_5v_ask(Gui * const me)
  * @param tag  The row's tag.
  * @param name The setting.
  * @param sub  Its value, in the card's words.
- * @param on   The ground: Kody blue for a switch that is on, the muted dark
- *             for one that is off; ignored when @p is_switch is false.
+ * @param on   Which way a switch stands (kgui_pagerow_set()); ignored when
+ *             @p is_switch is false.
  * @param is_switch true for a switch, false for a row that steps.
  */
 static void gui_screen_row(Gui * const me, uint16_t tag, const char *name,
                            const char *sub, bool on, bool is_switch,
                            const void *glyph)
 {
-    lv_color_t ground = KUI_COLOR_SURFACE;
-
     if ( is_switch )
     {
-        ground = KUI_COLOR_OFF;
-        if ( on )
-        {
-            ground = KUI_COLOR_ACCENT;
-        }
+        (void)gui_page_row(me, tag, name, sub, glyph, KGUI_PAGEROW_SWITCH, on);
     }
-    if ( gui_sheet_row(me, name, sub, ground, glyph, NULL) != NULL )
+    else if ( gui_sheet_row(me, name, sub, KUI_COLOR_SURFACE, glyph, NULL) != NULL )
     {
         me->sheet_tag[me->sheet_n - 1U] = tag;
+    }
+    else
+    {
+        /* The page is full. */
     }
 }
 
@@ -35376,8 +35531,8 @@ static void gui_screen_fill_more(Gui * const me)
     gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_HAPTIC, "Vibration",
                    kgui_prefs_haptic_label(me->haptic_pref), false, false,
                    &kui_glyph_vib_40);
-    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_USB, "While charging",
-                   me->usb_awake ? "Stays awake" : "Sleeps", me->usb_awake, true,
+    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_USB, "Stay awake",
+                   me->usb_awake ? "On USB power" : "Off", me->usb_awake, true,
                    &kui_glyph_cup_28);
 }
 
@@ -42381,11 +42536,7 @@ static void gui_test_fill(Gui * const me)
     /* Plain, like About's Update: it is a thing to do, not one option of a
      * column, so it wears no empty disc. Its value is the last run's stamp:
      * how it ended and when, as the page's subtitle used to say. */
-    if ( gui_sheet_row_plain(me, "Run the test", sub,
-                            gui_action_ground(GUI_ACT_PRIMARY)) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_TEST_START;
-    }
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_TEST_START, "Run the test", sub, GUI_ACT_PRIMARY);
     /* The last run: what needs telling first, then the rest in the order
      * they ran. */
     for ( uint8_t i = 0U; i < me->test_rep_n; ++i )
