@@ -59,7 +59,6 @@ uint32_t kgui_place_left_by(uint32_t placed_ms, uint32_t now_ms, uint32_t least_
 
 #define KGUI_CURTAIN_LINE_GAP_PX 10                        /**< Pixels between the armed handle and the line under it. */
 #define KGUI_CURTAIN_CUE_TEXT    "Release for Settings"    /**< The line under the armed handle: what letting go will do. */
-#define KGUI_CURTAIN_LOCK_TEXT   "Release to lock"         /**< The hint in the top band while letting go of the lock pull would lock. */
 
 /* ---- The lock pull ---------------------------------------------------------- */
 

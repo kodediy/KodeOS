@@ -265,6 +265,27 @@ static void part_set(const lv_font_t *font, uint32_t i, const char *text, int32_
     }
 }
 
+/**
+ * @brief Where a line under the hour starts: where it asks to, and never
+ *        before the hour does.
+ *
+ * With one figure for the hour the colon stands too far to the left for a
+ * line that hangs from it.
+ *
+ * @param x The column the line asks for.
+ * @return That column, or the hour's own when it is further to the right.
+ */
+static int32_t row_start(int32_t x)
+{
+    int32_t start = x;
+
+    if ( KGUI_FACE_DATE_X > start )
+    {
+        start = KGUI_FACE_DATE_X;
+    }
+    return start;
+}
+
 void kgui_screen_face_date_place(void)
 {
     if ( (NULL != s_date_line) && (0 <= s_colon_x) )
@@ -299,7 +320,7 @@ void kgui_screen_face_date_place(void)
         before = said.x;
         kgui_text_size(&said, &part[from], &kui_font_body);
         before -= said.x;
-        lv_obj_set_x(s_date_line, s_colon_x - (before + (said.x / 2)));
+        lv_obj_set_x(s_date_line, row_start(s_colon_x - (before + (said.x / 2))));
     }
 }
 
@@ -324,7 +345,7 @@ static void knock_under_colon(int32_t colon)
         lv_point_t said;
 
         kgui_text_size(&said, KGUI_FACE_KNOCK_WORD, &kui_font_body);
-        lv_obj_set_x(row, colon - (said.x + KGUI_FACE_KNOCK_GAP + (KGUI_FACE_KNOCK_DOT_PX / 2)));
+        lv_obj_set_x(row, row_start(colon - (said.x + KGUI_FACE_KNOCK_GAP + (KGUI_FACE_KNOCK_DOT_PX / 2))));
     }
 }
 
@@ -391,6 +412,18 @@ void kgui_screen_face_time(int32_t hour, int32_t minute, bool h12, bool approx)
     part_set(clock, FACE_MIN, mm, x);
 }
 
+/**
+ * @brief Show the date, unless something else has its line: a bare face, the
+ *        arc's words, the knock's or a notice.
+ */
+static void date_show(void)
+{
+    if ( NULL != s_date_line )
+    {
+        lv_obj_set_hidden(s_date_line, (!s_date_wanted) || s_bare || s_arc_up || s_knock_up || s_notice_up);
+    }
+}
+
 /** @brief Show each pill as what is asked for and what else stands there say. */
 static void prompt_place(void)
 {
@@ -400,7 +433,7 @@ static void prompt_place(void)
     }
     if ( NULL != s_zone_pill )
     {
-        lv_obj_set_hidden(s_zone_pill, (!s_prompt_zone) || s_bare || s_arc_up);
+        lv_obj_set_hidden(s_zone_pill, (!s_prompt_zone) || s_bare || s_arc_up || s_notice_up);
     }
 }
 
@@ -415,6 +448,34 @@ void kgui_screen_face_prompt(bool set_time, bool zone)
     prompt_place();
 }
 
+/**
+ * @brief Whether a point is on a pill that shows, or just outside it.
+ *
+ * @param pill The pill; NULL until the face is built.
+ * @param x    The column.
+ * @param y    The row.
+ * @return true when a finger there is on it.
+ */
+static bool prompt_hit(const lv_obj_t *pill, int32_t x, int32_t y)
+{
+    bool hit = false;
+
+    if ( (NULL != pill) && !lv_obj_is_hidden(pill) )
+    {
+        lv_area_t box;
+
+        lv_obj_get_coords(pill, &box);
+        hit = (x >= (box.x1 - KGUI_FACE_PROMPT_REACH)) && (x <= (box.x2 + KGUI_FACE_PROMPT_REACH))
+              && (y >= (box.y1 - KGUI_FACE_PROMPT_REACH)) && (y <= (box.y2 + KGUI_FACE_PROMPT_REACH));
+    }
+    return hit;
+}
+
+bool kgui_screen_face_prompt_at(int32_t x, int32_t y)
+{
+    return prompt_hit(s_set_pill, x, y) || prompt_hit(s_zone_pill, x, y);
+}
+
 void kgui_screen_face_bare(bool bare, bool clock)
 {
     s_bare       = bare;
@@ -424,10 +485,7 @@ void kgui_screen_face_bare(bool bare, bool clock)
     {
         lv_obj_set_hidden(s_shifted[FACE_SHIFT_TIME], (bare && !clock) || s_prompt_set);
     }
-    if ( NULL != s_shifted[FACE_SHIFT_DATE] )
-    {
-        lv_obj_set_hidden(s_shifted[FACE_SHIFT_DATE], bare || s_arc_up || s_knock_up || !s_date_wanted);
-    }
+    date_show();
     if ( NULL != s_shifted[FACE_SHIFT_KNOCK] )
     {
         lv_obj_set_hidden(s_shifted[FACE_SHIFT_KNOCK], bare || s_arc_up || !s_knock_up);
@@ -486,10 +544,7 @@ void kgui_screen_face_dim(bool dim)
 void kgui_screen_face_date(bool shown)
 {
     s_date_wanted = shown;
-    if ( NULL != s_date_line )
-    {
-        lv_obj_set_hidden(s_date_line, (!shown) || s_bare || s_arc_up || s_knock_up);
-    }
+    date_show();
 }
 /** @brief Where the content stood when it started home: kgui_screen_face_home(). */
 static int32_t s_home_x;
@@ -751,7 +806,17 @@ void kgui_screen_face_arc(uint16_t pm)
         lv_obj_set_hidden(s_arc_box, !up);
         lv_obj_set_hidden(s_arc_words, !up);
         prompt_place();
-        lv_obj_set_hidden(s_date_line, up || s_bare || s_knock_up || !s_date_wanted);
+        date_show();
+        lv_obj_set_hidden(s_notice, up || !s_notice_up);
+        /* The arc's corner comes down over the hour's first figure. */
+        if ( up )
+        {
+            lv_obj_set_x(s_shifted[FACE_SHIFT_TIME], KGUI_FACE_HOUR_X + KGUI_FACE_ARC_ASIDE);
+        }
+        else
+        {
+            lv_obj_set_x(s_shifted[FACE_SHIFT_TIME], KGUI_FACE_HOUR_X);
+        }
         if ( NULL != s_shifted[FACE_SHIFT_KNOCK] )
         {
             lv_obj_set_hidden(s_shifted[FACE_SHIFT_KNOCK], up || s_bare || !s_knock_up);
@@ -776,10 +841,8 @@ static void notice_gone(lv_anim_t *a)
 {
     lv_obj_set_hidden(face_anim_obj(a->var), true);
     s_notice_up = false;
-    if ( NULL != s_date_line )
-    {
-        lv_obj_set_hidden(s_date_line, (!s_date_wanted) || s_bare || s_arc_up || s_knock_up);
-    }
+    prompt_place();
+    date_show();
 }
 
 void kgui_screen_face_notice(const char *text)
@@ -801,8 +864,10 @@ void kgui_screen_face_notice(const char *text)
     {
         s_notice_up = true;
         lv_label_set_text(s_notice, text);
-        lv_obj_set_hidden(s_notice, false);
-        lv_obj_set_hidden(s_date_line, true);   /* same place: the notice wins */
+        lv_obj_set_hidden(s_notice, s_arc_up);
+        /* Same place: the notice wins. */
+        prompt_place();
+        date_show();
         lv_anim_set_duration(&a, KGUI_NOTICE_IN_MS);
         lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
         lv_anim_set_values(&a, LV_OPA_TRANSP, LV_OPA_COVER);
@@ -841,7 +906,7 @@ static void knock_gone(lv_anim_t *a)
     {
         (void)lv_anim_delete(s_knock_dot, knock_dot_opa);
     }
-    lv_obj_set_hidden(s_date_line, (!s_date_wanted) || s_bare || s_arc_up || s_notice_up);
+    date_show();
 }
 
 void kgui_screen_face_knock_say(const char *last)
@@ -1224,7 +1289,7 @@ static void arc_build(lv_obj_t *scr)
 
     s_arc_words = lv_label_create(scr);
     lv_obj_set_name(s_arc_words, "face_off_words");
-    lv_obj_set_pos(s_arc_words, KGUI_FACE_DATE_X, KGUI_FACE_DATE_Y);
+    lv_obj_set_pos(s_arc_words, KGUI_FACE_DATE_X + KGUI_FACE_ARC_ASIDE, KGUI_FACE_DATE_Y);
     lv_label_set_text(s_arc_words, "Turn off");
     lv_obj_set_style_text_font(s_arc_words, &kui_font_body, 0);
     lv_obj_set_style_text_color(s_arc_words, KUI_COLOR_TEXT_ON_BG, 0);
@@ -1306,12 +1371,12 @@ void kgui_screen_face_build(void)
 
     s_notice = lv_label_create(scr);
     lv_obj_set_name(s_notice, "face_notice");
-    lv_obj_set_width(s_notice, KGUI_FACE_NOTICE_W);
+    lv_obj_set_size(s_notice, KGUI_FACE_NOTICE_W, lv_font_get_line_height(&kui_font_body));
     lv_obj_set_pos(s_notice, KGUI_FACE_DATE_X, KGUI_FACE_DATE_Y);
     lv_label_set_long_mode(s_notice, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_notice, "");
     lv_obj_set_style_text_font(s_notice, &kui_font_body, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_notice, KUI_COLOR_TEXT, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_notice, KUI_COLOR_TEXT_ON_BG, LV_PART_MAIN);
     lv_obj_set_scrollable(s_notice, false);
     lv_obj_set_hidden(s_notice, true);
 

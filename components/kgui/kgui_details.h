@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /**
  * @file kgui_details.h
- * @brief An app's details, and the two cards that delete it.
+ * @brief An app's details.
  */
 #ifndef KGUI_DETAILS_H
 #define KGUI_DETAILS_H
@@ -17,8 +17,8 @@ extern "C" {
 
 /** @brief Which pill of a page is meant. */
 typedef enum {
-    KGUI_DETAILS_PILL_LEFT = 0,  /**< The left pill: Open on the details, Keep on the question. */
-    KGUI_DETAILS_PILL_RIGHT      /**< The right pill: Delete, on both. */
+    KGUI_DETAILS_PILL_LEFT = 0,  /**< The left pill: Open. */
+    KGUI_DETAILS_PILL_RIGHT      /**< The right pill: Delete. */
 } kgui_details_pill_t;
 
 /**
@@ -31,10 +31,10 @@ typedef struct {
     const lv_image_dsc_t *glyph;        /**< The glyph on the disc when there are neither. */
     uint32_t              glyph_scale;  /**< The glyph's scale for a disc of KGUI_DETAILS_DISC_PX; LV_SCALE_NONE for its own size. */
     lv_color_t            ink;          /**< The glyph's colour. */
-    const char           *name;         /**< The app's name. */
-    const char           *meta;         /**< `<Category> · <version> · <size>` (kgui_dtext_meta()); "" for none. */
+    const char           *name;         /**< The app's name, on up to KGUI_DTEXT_NAME_LINES lines. */
+    const char           *meta;         /**< `<Category> · <version> · <size>` (kgui_dtext_meta_fit()); "" for none. */
     const char           *description;  /**< What the app says of itself; "" for none. Cut at a whole word with dots when it does not fit. */
-    bool                  openable;     /**< The app is in the list: the Open pill shows. */
+    bool                  openable;     /**< The app can be opened from here: the Open pill shows. */
     bool                  removable;    /**< An installed app, or a file that names its project: the Delete pill shows. */
 } kgui_details_spec_t;
 
@@ -52,7 +52,7 @@ typedef struct {
 typedef void (*kgui_details_tap_fn)(kgui_details_pill_t which);
 
 /**
- * @brief Build the pages on the sheet's card, once; a second call keeps what
+ * @brief Build the page on the sheet's card, once; a second call keeps what
  *        stands.
  *
  * The kit's handle and header disc are taken off the glass at every call
@@ -61,7 +61,7 @@ typedef void (*kgui_details_tap_fn)(kgui_details_pill_t which);
  *
  * @param card The card of the sheet; it must be as tall as the glass.
  * @param tap  What a click on a pill asks; NULL for nothing.
- * @return true when the pages stand, false when LVGL had no room.
+ * @return true when the page stands, false when LVGL had no room.
  */
 bool kgui_details_open(lv_obj_t *card, kgui_details_tap_fn tap);
 
@@ -69,7 +69,7 @@ bool kgui_details_open(lv_obj_t *card, kgui_details_tap_fn tap);
 void kgui_details_close(void);
 
 /**
- * @brief Whether the pages are built.
+ * @brief Whether the page is built.
  *
  * @return true between kgui_details_open() and kgui_details_close().
  */
@@ -83,22 +83,6 @@ bool kgui_details_is_open(void);
  * @param spec What to say.
  */
 void kgui_details_info(const kgui_details_spec_t *spec);
-
-/**
- * @brief Show the question before Delete: Keep and Delete.
- *
- * The focus starts on Keep.
- *
- * @param name The app's name.
- */
-void kgui_details_ask(const char *name);
-
-/**
- * @brief Show the wait while the app leaves.
- *
- * @param name The app's name.
- */
-void kgui_details_wait(const char *name);
 
 /**
  * @brief Where the details' icon disc stands, for a launch that flies out of it.

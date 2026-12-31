@@ -117,9 +117,9 @@ void test_the_details_line_says_the_same_title(void)
 /* What a hint says fits its one line, whatever became of a Remove. */
 void test_the_ends_of_a_remove_fit_a_hint(void)
 {
-    for ( uint32_t status = 0U; UINT8_MAX >= status; ++status )
+    for ( uint32_t end = (uint32_t)KGUI_REMOVE_GONE; (uint32_t)KGUI_REMOVE_FAILED >= end; ++end )
     {
-        const char * const words = kgui_dtext_remove_end((uint8_t)status);
+        const char * const words = kgui_dtext_remove_hint((kgui_remove_end_t)end);
 
         if ( NULL != words )
         {
@@ -127,6 +127,13 @@ void test_the_ends_of_a_remove_fit_a_hint(void)
                                                     kgui_text_px(&kui_font_body, words), words);
         }
     }
+}
+
+/* What the glass says when the board stays on is one line of the hint too. */
+void test_the_power_off_refusal_fits_a_hint(void)
+{
+    TEST_ASSERT_LESS_OR_EQUAL_INT32(KGUI_HINT_WORDS_W,
+                                    kgui_text_px(&kui_font_body, "Couldn't turn off"));
 }
 
 int main(void)
@@ -138,5 +145,6 @@ int main(void)
     RUN_TEST(test_every_title_fits_the_page_bar);
     RUN_TEST(test_the_details_line_says_the_same_title);
     RUN_TEST(test_the_ends_of_a_remove_fit_a_hint);
+    RUN_TEST(test_the_power_off_refusal_fits_a_hint);
     return UNITY_END();
 }

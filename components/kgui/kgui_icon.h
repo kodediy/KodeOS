@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "kgui_name.h"
 #include "lvgl.h"
 
 #ifdef __cplusplus
@@ -18,7 +19,7 @@ extern "C" {
 /** @brief What an icon looks like: its picture, or the letters that stand for it. */
 typedef struct {
     const lv_image_dsc_t *image;   /**< The picture, KGUI_ROW_ICON_SRC square; NULL for letters. */
-    char                  mono[3]; /**< The letters, upper case, when there is no picture. */
+    char                  mono[KGUI_NAME_LETTERS_MAX]; /**< The letters, upper case, when there is no picture. */
     lv_color_t            ground;  /**< What the letters are drawn on, and the disc under a picture. */
     lv_color_t            ink;     /**< The letters' colour. */
 } kgui_icon_spec_t;

@@ -70,6 +70,8 @@
 #include "kgui_folder_art.h" /* the folders' drawings */
 #include "kgui_details.h" /* an app's details and the cards that remove it */
 #include "kgui_dtext.h"    /* the words of the details: size, build date, the line under the name */
+#include "kgui_lvgl.h"     /* a line measured in a font */
+#include "kgui_name.h"     /* an app's name made shorter: its disc's letters, and the cut with dots */
 #include "kgui_icon.h"     /* an app's icon as an object, for the launch */
 #include "khal_keep.h"
 #include "khal_crc32.h"
@@ -347,8 +349,8 @@ typedef struct {
  *
  * THE TABLE: a write in flight, the failure of one, a pairing, an app that
  * stopped, a battery that is critical, the ending, the factory reset's
- * question and its wait, a newer kodeOS, the question before forgetting and
- * kodeOS's own fault. Every question about which
+ * question and its wait, a newer kodeOS, the questions before forgetting and
+ * before deleting an app, that app's wait and kodeOS's own fault. Every question about which
  * cards are system cards is asked of it, through this function.
  *
  * @param kind Which sheet.
@@ -367,6 +369,8 @@ static const GuiSysCard *gui_syscard_of(GuiSheet kind)
         { GUI_SHEET_RESETTING, false },
         { GUI_SHEET_UPDATE,    true  },
         { GUI_SHEET_FORGET,    false },
+        { GUI_SHEET_REMOVE,    false },
+        { GUI_SHEET_REMOVING,  false },
         { GUI_SHEET_FAULT,     true  },
     };
     const GuiSysCard *found = NULL;
@@ -456,19 +460,15 @@ static bool gui_sheet_pins(GuiSheet kind)
 }
 
 /**
- * @brief Whether a sheet is one of the three cards the details module draws.
- *
- * The details of an app, the question before Delete and the wait while the
- * app leaves share one set of pages (kgui_details.h), kept while the card
- * turns from one into another.
+ * @brief Whether a sheet is the one the details module draws
+ *        (kgui_details.h).
  *
  * @param kind Which sheet.
- * @return true for the details, Remove and Removing.
+ * @return true for the details of an app.
  */
 static bool gui_sheet_is_details(GuiSheet kind)
 {
-    return (GUI_SHEET_DETAILS == kind) || (GUI_SHEET_REMOVE == kind)
-           || (GUI_SHEET_REMOVING == kind);
+    return GUI_SHEET_DETAILS == kind;
 }
 
 /**
@@ -667,7 +667,7 @@ typedef enum {
  */
 typedef enum {
     GUI_EMPTY_LOOKING = 0,  /**< "Looking for apps": the title alone.        */
-    GUI_EMPTY_KODY,         /**< "No apps yet", "Tap Kody to find apps",
+    GUI_EMPTY_KODY,         /**< "No apps yet", "Get them at apps.kode.diy",
                               *   and Kody under them on the glass's bottom
                               *   edge.                                      */
     GUI_EMPTY_LEAVING,      /**< Kody sliding down off the glass, paused.    */
@@ -843,6 +843,7 @@ _Static_assert(KAPP_ICON_W == KAPP_ICON_H, "an icon is square: one number scales
 #define GUI_WIFI_SAVED_MAX   8U
 #define GUI_SSID_BYTES       33U  /**< A network's name as the rows keep it: the 32 bytes an SSID takes and the terminator. */
 #define GUI_NOTICE_BYTES     48U  /**< A notice about an app: its name, the words after it and the terminator. */
+#define GUI_NOTICE_READY     "%s is ready"  /**< The notice about an app that has just been installed. */
 
 #if CONFIG_KODEOS_WIFI
 /**
@@ -1092,7 +1093,6 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_WHY_UNLOCK_DRAG "swipe up"                       /**< What they say of the face a finger took up off Apps. */
 #define GUI_WHY_CLOSE_DRAG  "swipe up"                       /**< What they say of the settings screen a finger pushed back up. */
 #define GUI_WHY_TOP_HELD    "top held"                       /**< What they say of Settings asked for with the top button held. */
-#define GUI_HINT_HOME       "already home"                   /**< What Apps says to the bottom button held for home. */
 #define GUI_WHY_WAKE_TOP    "top pressed twice"                 /**< What the door's line says of the Lock woken with the bottom button. */
 #define GUI_WHY_WAKE_CABLE  "button on a cable"              /**< What the door's line says of the Lock woken by a button while a cable is in. */
 #define GUI_WHY_WAKE_TOUCH  "touch on a cable"              /**< What the door's line says of the Lock woken by a finger while a cable is in. */
@@ -1101,6 +1101,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_WHY_REST_IDLE   "kody_sleep"                     /**< What it says of Rest asked for by the time without input. */
 #define GUI_WHY_REST_WOKEN  "woken and left alone"           /**< What it says of Rest asked for again by a Lock that was woken and nothing touched. */
 #define GUI_HINT_CARD_FULL  "microSD card is full"           /**< What the glass says when an app's copy does not fit the card. */
+#define GUI_HINT_NOT_OFF    "Couldn't turn off"              /**< What the glass says when the board did not switch off. */
 #define GUI_OFF_IDLE        0U                               /**< The face's red arc is not drawn. */
 #define GUI_OFF_FILL        1U                               /**< It fills while the bottom button stays down. */
 #define GUI_OFF_EMPTY       2U                               /**< It empties after the button was let go. */
@@ -1117,7 +1118,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_LONG_PRESS_MS   KODE_BUTTON_HOLD_MS                  /**< A finger that stays on an app's row, or on the Wi-Fi or Bluetooth circle, this long, within KUI_GESTURE_TAP_PX of where it landed and with no claim, opens its details or its page: the time TOP held takes. */
 #define GUI_REMOVE_MARGIN_MS 5000U                               /**< What the Removing card waits past AO_AppMgr's own bound on AO_Storage. */
 #define GUI_REMOVE_WAIT_MS  (APPMGR_WIPE_MS + GUI_REMOVE_MARGIN_MS) /**< The longest the Removing card waits for AO_AppMgr to say the erase ended. */
-#define GUI_REMOVE_GUARD_MS 400U                                 /**< The question before Delete ignores its pill this long after it is written: a tap or a TOP release that opened or followed it is not an answer. */
+#define GUI_REMOVE_DONE_MS  1500U                                /**< How long the card says the app is deleted before it leaves. */
 #define GUI_PCT_FULL        100                              /**< One hundred percent: a level, a share of the glass. */
 
 /** @brief The auto-lock time of a board with nothing stored, in seconds: two
@@ -1204,7 +1205,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
  * auto-lock times, and the details; the Opening card's three
  * roads, with the edge closing, and the failure card; and the
  * empty launcher - duda's first play, the QR and back by the top button and
- * by a tap on Kody, the 20 s comeback, and all four players holding a model
+ * by a tap on Kody, and all four players holding a model
  * at once - none of them deeper than the hour's changes with their looks.
  * `gui_info` logs how much of it has never been used.
  *
@@ -1328,9 +1329,8 @@ _Static_assert(((sizeof(GUI_C5_SERVICE) - 1U) + (sizeof(KGUI_C5UP_QUERY) - 1U)
  *  ease-in on the way down, ease-out on the way up (gui_empty_slide()). */
 #define GUI_EMPTY_SLIDE_MS  380U
 
-/** @brief How long the QR stands on the empty launcher with no input before
- *  Kody comes back for it, counted from the last input (gui_empty_tick()). */
-#define GUI_EMPTY_BACK_MS   20000U
+#define GUI_ROOM_STEPS      256                              /**< The list's step down for a hint, in parts of the whole. */
+#define GUI_ROOM_MS         160U                             /**< How long that step takes, and the one back. */
 
 /** @brief Where the sheet sits when it is off the glass: below it. */
 #define GUI_SHEET_HIDDEN_Y  ((int32_t)KBSP_LCD_V_RES)
@@ -1382,6 +1382,7 @@ _Static_assert(((sizeof(GUI_C5_SERVICE) - 1U) + (sizeof(KGUI_C5UP_QUERY) - 1U)
 typedef enum {
     GUI_INST_NONE = 0,   /**< No install is being decided or written. */
     GUI_INST_ASKING,     /**< AO_AppMgr has been asked what the install would evict. */
+    GUI_INST_CONSENT,    /**< The person is asked about an app with no copy that would go. */
     GUI_INST_WRITING     /**< The write was asked for. */
 } GuiInstall;
 
@@ -2084,7 +2085,7 @@ typedef struct {
                                       *   launcher offers instead of a list.
                                       *   NULL when the screen has no slot for
                                       *   it, or the code would not encode. */
-    lv_obj_t *empty_tap;            /**< "Tap Kody to find apps", under the
+    lv_obj_t *empty_tap;            /**< "Get them at apps.kode.diy", under the
                                       *   empty state's title while Kody
                                       *   stands below it.
                                       *   NULL when the screen has no slot for
@@ -2153,6 +2154,8 @@ typedef struct {
                                               *   runs while the phase is
                                               *   SETTLE and no finger has
                                               *   caught it.                 */
+    int32_t       list_room;                /**< How much of the hint's room the list leaves, 0 to GUI_ROOM_STEPS. */
+    bool          list_room_on;             /**< The list stands down for a hint, or is on its way there. */
     bool          list_low;                 /**< The finger left the first row down on the focus line: it lands there. */
     kui_drag_t    list_finger;              /**< The finger's samples: its
                                               *   speed at the release.       */
@@ -2207,8 +2210,13 @@ typedef struct {
     /* REMOVE: the app being removed and how the wait for it stands. */
     char          rm_name[GUI_APP_NAME_MAX];       /**< Its project name: what the erase names. */
     char          rm_label[KODE_APP_DISPLAY_MAX];  /**< What the cards call it. */
+    char          dt_label[KODE_APP_DISPLAY_MAX];  /**< What the details call the app they are about, for when it goes. */
+    bool          dt_gone;                  /**< The details say their app has gone: a card on the frame, not the module's page. */
     uint32_t      rm_since_ms;              /**< When the erase was asked. */
-    uint32_t      rm_ask_ms;                /**< When the question was written: its pill takes no answer for GUI_REMOVE_GUARD_MS. */
+    uint32_t      rm_over_ms;               /**< When it ended. */
+    kgui_icon_spec_t rm_look;               /**< Its icon on the cards, on a picture of its own: the list lets the app's go with the app. */
+    uint8_t       rm_end;                   /**< How it ended: a kgui_remove_end_t, once rm_over says so. */
+    bool          rm_over;                  /**< The erase has ended: the card says how. */
     bool          rm_busy;                  /**< An answer is on its way (the question's, or the erase): a second one is ignored until the card ends. */
     bool          rm_installed;             /**< It is an installed app; false for a file that is not installed. */
     bool          rm_out;                   /**< The erase is with AO_AppMgr: its end is awaited, with the card up or not. */
@@ -2374,6 +2382,9 @@ typedef struct {
     uint32_t  inst_ask_ms;   /**< khal_time_ms() when the question last went out. */
     bool      inst_out;      /**< A question is out and AO_AppMgr's end of it has not come: none is asked until it does, or is lost (GUI_EVICT_LOST_MS). */
     bool      inst_retry;    /**< A busy answer is to be asked again.        */
+    char      lose_name[KODE_APP_EVICT_MAX][KODE_APP_PROJECT_MAX]; /**< The apps that would go and have no copy on the card. */
+    uint8_t   lose_n;        /**< How many of them the answer named.         */
+    uint8_t   lose_at;       /**< The one the person is asked about.         */
     uint32_t  inst_again_ms; /**< khal_time_ms() at which that happens.      */
     bool      btn_dead;      /**< The press on the answer button began while its card refused input: its click answers nothing. */
     bool      bot_card_ok;   /**< The press of BOT now down began on a system card that took input: only such a press closes it by home. */
@@ -2762,6 +2773,8 @@ typedef struct {
     bool         plug_owed;         /**< The cable's notice waits for a reading that knows. */
     uint8_t      visit_kind;        /**< A notice that waits for the face (GuiVisit). */
     char         visit[48];         /**< Its text. */
+    char         visit_app[KODE_APP_PROJECT_MAX]; /**< The app just installed that it names, by its project; "" for a text that is whole. */
+    uint32_t     visit_ms;          /**< When it was asked for. */
     uint8_t      pill_wait;         /**< A notice waits for its reaction to begin (GuiVisit). */
     bool         pill_due;          /**< The notice comes at pill_on_ms. */
     bool         pill_up;           /**< The notice goes at pill_off_ms. */
@@ -3903,6 +3916,9 @@ static void gui_launch_tick(Gui * const me);
 static uint32_t gui_launch_wait(uint32_t next);
 static void gui_evict_tick(Gui * const me);
 static void gui_evict_end(Gui * const me, AppEvictEndEvt const * const e);
+static void gui_evict_entry(Gui * const me, AppEvictEntryEvt const * const v);
+static void gui_lose_fill(Gui * const me);
+static void gui_lose_confirm(Gui * const me);
 static void gui_last_follow_offset(Gui * const me);
 static GuiEntry const *gui_entry_named(Gui const * const me, const char *name);
 static void gui_show_write(Gui * const me, const AppProgressEvt *p);
@@ -4018,9 +4034,15 @@ static void gui_recents_load(Gui * const me);
 static void on_shelf_clicked(lv_event_t *e);
 static void on_shelf_pressed(lv_event_t *e);
 static void gui_list_finish(Gui * const me);
-static void gui_details_act(Gui * const me, kgui_details_pill_t which, bool remote);
+static void gui_details_act(Gui * const me, kgui_details_pill_t which);
 static void gui_remove_go(Gui * const me);
-static void gui_remove_done(Gui * const me, uint8_t status);
+static void gui_remove_done(Gui * const me, kgui_remove_end_t end);
+static void gui_remove_confirm(Gui * const me);
+static void gui_ask_card(Gui * const me, const char *title, const char *line,
+                         const char *leave, const char *act, GuiActRole role);
+static void gui_tell_card(Gui * const me, const char *title, const char *line);
+static void gui_wait_card(Gui * const me, const char *title, const char *line, const char *leave);
+static void gui_done_card(Gui * const me, const char *title, const char *line);
 static void gui_remove_tick(Gui * const me);
 static void gui_long_press_tick(Gui * const me);
 static void gui_details_navigate(Gui * const me, kdrv_button_t b, bool pressed);
@@ -5758,7 +5780,7 @@ static bool ui_build(Gui * const me)
     {
         lv_obj_set_style_margin_top(empty_hint, KGUI_EMPTY_HINT_GAP, LV_PART_MAIN);
     }
-    /* The hint, "Tap Kody to find apps", hidden until Kody stands under it
+    /* Where apps come from, "Get them at apps.kode.diy", hidden until Kody stands under it
      * (gui_empty_settle()).
      * Not fatal when missing: he can still be tapped. */
     me->empty_tap = lv_obj_find_by_name(scr, "empty_tap");
@@ -6281,31 +6303,15 @@ static void on_pill_clicked(lv_event_t *e)
 }
 
 /**
- * @brief The letters that stand for an app that has no icon: the first two
- *        of what it is called, upper-cased in place.
- *
- * The fonts carry no case-folding and two bytes do not justify reaching for
- * one. A one-letter name gives one letter.
+ * @brief The letters that stand for an app that has no icon
+ *        (kgui_name_letters()).
  *
  * @param face The app's face.
  * @param m    Receives the letters, terminated.
  */
-static void gui_mono_letters(const GuiFace *face, char m[3])
+static void gui_mono_letters(const GuiFace *face, char m[KGUI_NAME_LETTERS_MAX])
 {
-    m[0] = face->name[0];
-    m[1] = '\0';
-    m[2] = '\0';
-    if ( '\0' != face->name[0] )
-    {
-        m[1] = face->name[1];
-    }
-    for ( uint8_t k = 0U; 2U > k; ++k )
-    {
-        if ( ('a' <= m[k]) && ('z' >= m[k]) )
-        {
-            m[k] = (char)(m[k] - ('a' - 'A'));
-        }
-    }
+    kgui_name_letters(face->name, m);
 }
 
 /**
@@ -6544,7 +6550,7 @@ static void gui_row_disc(Gui * const me, uint8_t row)
         {
             /* No picture: the app's colour or Medium Grey, with the first two
              * letters of its name. */
-            char mono[3];
+            char mono[KGUI_NAME_LETTERS_MAX];
 
             gui_mono_letters(face, mono);
             kgui_list_row_disc(me->pills[row], ground, NULL, mono, NULL, NULL,
@@ -6859,14 +6865,11 @@ static bool gui_list_moving(Gui const * const me)
  * @brief Whether this list starts at the top of the glass.
  *
  * @param me The AO.
- * @return true for a list with no shelf that fills the glass.
+ * @return true for a list under the shelf, and for one that fills the glass.
  */
 static bool gui_list_tops(Gui const * const me)
 {
-    /* The shelf is one more row of the glass. */
-    bool const above = gui_shelf_shown(me) || ((uint8_t)GUI_LEVEL_GROUP == me->level);
-
-    return kgui_rows_fill((uint32_t)me->row_count + (above ? 1U : 0U));
+    return kgui_shelf_tops(me->row_count, gui_shelf_shown(me), (uint8_t)GUI_LEVEL_GROUP == me->level);
 }
 
 /**
@@ -7057,6 +7060,71 @@ static void gui_rows_edge(Gui * const me, int32_t box_y)
 }
 
 /**
+ * @brief How far the list stands down for the hint over it.
+ *
+ * @param me    The AO.
+ * @param box_y The box's top on the glass with no hint, in pixels.
+ * @return Pixels; the whole of kgui_shelf_room() once the step has ended.
+ */
+static int32_t gui_list_room(Gui const * const me, int32_t box_y)
+{
+    int32_t top = box_y + KGUI_ROW_MID;
+
+    if ( gui_shelf_shown(me) )
+    {
+        top = kgui_shelf_cy(box_y);
+    }
+    return (kgui_shelf_room(top) * me->list_room) / GUI_ROOM_STEPS;
+}
+
+/**
+ * @brief One frame of the list's step down for a hint, or back up.
+ *
+ * @param var The list's box.
+ * @param v   How much of the room it leaves, 0 to GUI_ROOM_STEPS.
+ */
+static void gui_list_room_step(void *var, int32_t v)
+{
+    Gui * const me = &l_gui;
+
+    (void)var;
+    me->list_room = v;
+    gui_list_place(me);
+}
+
+/**
+ * @brief Send the root list down while a hint is up, and back once it goes.
+ *
+ * Inside a folder the hint takes the title's place and the list stays.
+ *
+ * @param me The AO, its launcher on the glass.
+ */
+static void gui_list_room_tick(Gui * const me)
+{
+    bool const wanted = ((uint8_t)GUI_LEVEL_GROUP != me->level) && (0U < me->row_count)
+                        && (KGUI_HINT_NONE != kgui_hint_left_ms());
+
+    if ( (wanted != me->list_room_on) && (NULL != me->list.box) )
+    {
+        lv_anim_t a;
+        int32_t   to = 0;
+
+        if ( wanted )
+        {
+            to = GUI_ROOM_STEPS;
+        }
+        me->list_room_on = wanted;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, me->list.box);
+        lv_anim_set_exec_cb(&a, &gui_list_room_step);
+        lv_anim_set_values(&a, me->list_room, to);
+        lv_anim_set_duration(&a, GUI_ROOM_MS);
+        lv_anim_set_path_cb(&a, &lv_anim_path_ease_out);
+        (void)lv_anim_start(&a);
+    }
+}
+
+/**
  * @brief Write the box where the list stands: its scroll up and its slide
  *        sideways, the ring on the focus line, the rows against the glass's
  *        edge, the focused name, and the selection for the motions that
@@ -7077,13 +7145,13 @@ static void gui_list_place(Gui * const me)
 {
     if ( NULL != me->list.box )
     {
-        /* A root with a shelf has its first row on the focus line at rest,
-         * the shelf one pitch above it. A list that fills the glass starts at
-         * its top; a shorter one is a centred block. */
+        /* A root with a shelf and a list that fills the glass start at its
+         * top (gui_list_tops()); a shorter one is a centred block. */
         uint32_t const scroll_n = kgui_shelf_scroll_rows(me->row_count, gui_shelf_shown(me));
         float const   offset = gui_list_tops(me) ? kgui_rows_top_scroll_at(me->list_u, gui_list_first_y(me))
                                                  : kgui_rows_scroll(me->list_u, scroll_n);
-        int32_t const y      = kgui_round_px(-(offset + me->list_pull));
+        int32_t const bare_y = kgui_round_px(-(offset + me->list_pull));
+        int32_t const y      = bare_y + gui_list_room(me, bare_y);
         int32_t const x      = kgui_round_px(me->slide_x);
         int32_t const was    = lv_obj_get_style_y(me->list.box, LV_PART_MAIN);
         bool          moved  = false;
@@ -7907,7 +7975,7 @@ static void gui_shelf_dress(Gui * const me, uint8_t i)
     }
     else
     {
-        char mono[3];
+        char mono[KGUI_NAME_LETTERS_MAX];
 
         gui_mono_letters(face, mono);
         kgui_list_disc_dress(me->shelf_disc[i], KGUI_RAIL_ICON, ground, NULL, mono, NULL,
@@ -13206,9 +13274,9 @@ static int8_t gui_sheet_card_row(Gui const * const me)
  * pill is worth - and posts, like everything that reaches an owner. The details
  * have two answers: Open, which launches the app as the list does, and Delete,
  * for an installed app and for a file that names its project. Delete asks on
- * a card of its own, then AO_AppMgr takes everything of the
- * app off the board (gui_remove_go()) while a locked card waits for the erase
- * to say how it ended (APP_ERASE_DONE_SIG).
+ * a system card, then AO_AppMgr takes everything of the app off the board
+ * (gui_remove_go()) while a locked card waits for the erase and says how it
+ * ended (APP_ERASE_DONE_SIG).
  */
 
 /**
@@ -13274,6 +13342,31 @@ static bool gui_row_removable(Gui const * const me, GuiRow const * const r)
 }
 
 /**
+ * @brief Keep the icon the Remove cards wear, from a row.
+ *
+ * The picture is copied into the block a write's card wears (write_icon): an
+ * erase and a write are never out together, and a write that takes the card
+ * over puts its own there.
+ *
+ * @param me The AO.
+ * @param r  The row the details are about.
+ */
+static void gui_remove_look(Gui * const me, GuiRow const * const r)
+{
+    const GuiFace * const face  = gui_row_face_of(me, r);
+    uint8_t const         slot  = gui_entry_slot(r->kind, r->idx);
+    const lv_image_dsc_t *image = NULL;
+
+    if ( face->icon_ok && ((uint8_t)GUI_ROWS_MAX > slot)
+        && (NULL != me->icon_slot[slot]) && (NULL != me->write_icon) )
+    {
+        (void)memcpy(me->write_icon, me->icon_slot[slot], KAPP_ICON_BYTES);
+        image = &me->write_icon_dsc;
+    }
+    gui_face_look(face, image, &me->rm_look);
+}
+
+/**
  * @brief Keep what the Remove cards say and what the erase names, from a row.
  *
  * @param me The AO.
@@ -13304,13 +13397,13 @@ static bool gui_remove_name(Gui * const me, GuiRow const * const r)
         me->rm_installed = (GUI_ROW_INSTALLED == r->kind);
         (void)snprintf(me->rm_name, sizeof(me->rm_name), "%s", project);
         (void)snprintf(me->rm_label, sizeof(me->rm_label), "%s", gui_row_face_of(me, r)->name);
+        gui_remove_look(me, r);
     }
     return NULL != project;
 }
 
 /**
- * @brief A click on a pill: the details open the app or ask, the question
- *        keeps or confirms.
+ * @brief A click on a pill: the details open the app or ask.
  *
  * Called from LVGL's click on the pill, so it posts and changes nothing a
  * transition would (gui_sheet_open_kind()).
@@ -13323,7 +13416,7 @@ static void gui_details_tapped(kgui_details_pill_t which)
 
     if ( !me->sheet_locked && gui_click_is_tap("the details' pill") )
     {
-        gui_details_act(me, which, me->touch_remote);
+        gui_details_act(me, which);
     }
 }
 
@@ -13389,13 +13482,27 @@ static bool gui_details_target(Gui const * const me, GuiRow * const out, int8_t 
 }
 
 /**
+ * @brief How wide a line is in the body face.
+ *
+ * @param text The line.
+ * @return Its width, in pixels.
+ */
+static int32_t gui_body_px(const char *text)
+{
+    lv_point_t said;
+
+    kgui_text_size(&said, text, &kui_font_body);
+    return said.x;
+}
+
+/**
  * @brief Write the details sheet: the row it is about, on the card.
  *
  * Its icon, its name, one line of `<Category> · <version> · <size>` and the
  * words the app declared of itself - each left out when it is not known - and
- * the pills Open and Delete. A row that has gone from the list - a rescan answered, a
- * write ended - is said so on the kit's own header, as every sheet about a row
- * says it, and the card has no module on it.
+ * the pills Open and Delete. An app that has gone from the list - a rescan
+ * answered, a write ended - is said so on a card with an OK, and the module is
+ * off it.
  *
  * @param me The AO.
  */
@@ -13407,20 +13514,22 @@ static void gui_details_fill(Gui * const me)
 
     me->sheet_locked = false;
     me->sheet_row    = row;
+    me->dt_gone      = !found;
     if ( !found )
     {
         /* THE ROW IS GONE, and the card SAYS SO rather than leaving: a page
          * that vanishes while it is being read is a page the reader is left
-         * guessing about, and no sheet closes by itself (the owner's rule).
-         * No button either: BOT and the header's drag are the way out. */
+         * guessing about, and no sheet closes by itself (the owner's rule). */
+        char title[KGUI_DTEXT_TITLE_MAX];
+
         KLOG_I(TAG, "the details' row is gone");
         kgui_details_close();
-        gui_sheet_header_glyph(me, &kui_glyph_x, KUI_COLOR_OFF);
-        gui_sheet_header_text(me, "Gone", "");
-        gui_sheet_lines(me, "This app has left the list.",
-                        "Open Apps again.", NULL, true);
+        (void)snprintf(title, sizeof(title), "%s is gone", me->dt_label);
+        gui_frame_begin(me);
+        gui_tell_card(me, title, KGUI_DTEXT_GONE_LINE);
         return;
     }
+    (void)snprintf(me->dt_label, sizeof(me->dt_label), "%s", gui_row_face_of(me, &target)->name);
     if ( !kgui_details_open(me->sheet_card, &gui_details_tapped) )
     {
         KLOG_E(TAG, "no room in LVGL's pool for the details");
@@ -13434,7 +13543,7 @@ static void gui_details_fill(Gui * const me)
         uint32_t              scale  = (uint32_t)LV_SCALE_NONE;
         lv_color_t const      ground = gui_light_ground(face);
         kgui_details_spec_t   spec;
-        char                  mono[3];
+        char                  mono[KGUI_NAME_LETTERS_MAX];
         char                  own[KGUI_GROUP_NAME_MAX];
         char                  group[KGUI_GROUP_NAME_MAX];
         char                  meta[KGUI_DTEXT_META_MAX];
@@ -13458,11 +13567,12 @@ static void gui_details_fill(Gui * const me)
             kgui_group_title(own, group);
         }
         kgui_dtext_size(gui_row_size_of(me, r), size, sizeof(size));
-        kgui_dtext_meta(group, face->version, size, meta, sizeof(meta));
+        kgui_dtext_meta_fit(group, face->version, size, &gui_body_px, KGUI_SYS_TEXT_W, meta, sizeof(meta));
         spec.name        = face->name;
         spec.meta        = meta;
         spec.description = face->description;
-        spec.openable    = (0 <= row);
+        /* An installed app opens from here whether a row shows it or not. */
+        spec.openable    = (0 <= row) || (GUI_ROW_INSTALLED == r->kind);
         spec.removable   = gui_row_removable(me, r);
         kgui_details_info(&spec);
         kgui_details_ring(me->pad);
@@ -13470,70 +13580,89 @@ static void gui_details_fill(Gui * const me)
 }
 
 /**
- * @brief Write the question before Delete: who, what goes with it, Keep and Delete.
+ * @brief Write the question before Delete: who, what goes with it, Keep and
+ *        a red Delete.
  *
  * @param me The AO.
  */
 static void gui_remove_fill(Gui * const me)
 {
+    char title[KGUI_DTEXT_TITLE_MAX];
+
     me->sheet_locked = false;
     me->rm_busy      = false;
-    me->rm_ask_ms    = khal_time_ms();
-    if ( !kgui_details_open(me->sheet_card, &gui_details_tapped) )
-    {
-        KLOG_E(TAG, "no room in LVGL's pool for the remove card");
-        gui_sheet_close(me);
-        return;
-    }
-    kgui_details_ask(me->rm_label);
-    kgui_details_ring(me->pad);
+    me->rm_over      = false;
+    (void)snprintf(title, sizeof(title), "Delete %s?", me->rm_label);
+    gui_frame_begin(me);
+    gui_ask_card(me, title, KGUI_DTEXT_DELETE_BODY, KGUI_DTEXT_KEEP, KGUI_DTEXT_DELETE, GUI_ACT_DANGER);
 }
 
 /**
- * @brief Write the wait while the app leaves: who, and nothing to press.
+ * @brief Write the wait while the app leaves, or how the erase ended.
+ *
+ * The wait is a LOCKED card with the edge turning: nothing to press until
+ * AO_AppMgr says the erase ended, or the wait runs out. An app that went is
+ * said with the edge closing green, and the card leaves by itself
+ * (gui_remove_tick()). Any other end asks: Close, or Retry.
  *
  * @param me The AO.
  */
 static void gui_removing_fill(Gui * const me)
 {
-    if ( !kgui_details_open(me->sheet_card, &gui_details_tapped) )
+    kgui_remove_end_t const end = (kgui_remove_end_t)me->rm_end;
+    char                    title[KGUI_DTEXT_TITLE_MAX];
+
+    gui_frame_begin(me);
+    kgui_sys_app(&me->sys, &me->rm_look);
+    if ( !me->rm_over )
     {
-        KLOG_E(TAG, "no room in LVGL's pool for the removing card");
-        me->sheet_locked = false;
-        gui_sheet_close(me);
-        return;
+        me->sheet_locked = true;
+        (void)snprintf(title, sizeof(title), "Deleting %s", me->rm_label);
+        gui_wait_card(me, title, NULL, NULL);
     }
-    /* NOTHING TO PRESS, and the card is what enforces it: no pad and no tap
-     * until AO_AppMgr says the erase ended, or the wait runs out. */
-    me->sheet_locked = true;
-    kgui_details_wait(me->rm_label);
+    else
+    {
+        me->sheet_locked = (KGUI_REMOVE_GONE == end);
+        kgui_dtext_remove_title(end, me->rm_label, title, sizeof(title));
+        if ( KGUI_REMOVE_GONE == end )
+        {
+            gui_done_card(me, title, NULL);
+        }
+        else
+        {
+            gui_ask_card(me, title, kgui_dtext_remove_line(end), KGUI_CARD_CLOSE,
+                         KGUI_CARD_RETRY, GUI_ACT_PRIMARY);
+        }
+    }
 }
 
 /**
- * @brief A pill was pressed: the details open the app or ask, the question
- *        keeps or confirms.
+ * @brief A pill of the details was pressed: open the app, or ask before
+ *        Delete.
  *
- * On the details, Open launches the app as the list does and Delete keeps the
- * row's names (gui_remove_name()) and turns the card into the question; on
- * the question, Keep leaves as the bottom button does and Delete sends the
- * erase (gui_remove_go()).
+ * Open launches the app as the list does, or as the shelf does when no row
+ * shows it. Delete keeps the app's names (gui_remove_name()) and turns the
+ * card into the question.
  *
- * @param me     The AO.
- * @param which  The pill: left is Open or Keep, right is Delete.
- * @param remote A remote line made the press, for Keep (gui_sheet_keep_act()).
+ * @param me    The AO.
+ * @param which The pill.
  */
-static void gui_details_act(Gui * const me, kgui_details_pill_t which, bool remote)
+static void gui_details_act(Gui * const me, kgui_details_pill_t which)
 {
+    GuiRow target = { GUI_ROW_INSTALLED, 0U, 0U };
+    int8_t row    = -1;
+
     if ( me->rm_busy )
     {
         KLOG_D(TAG, "remove: an answer is on its way; this one is ignored");
     }
-    else if ( (GUI_SHEET_DETAILS == me->sheet) && (KGUI_DETAILS_PILL_LEFT == which) )
+    else if ( !gui_details_target(me, &target, &row) )
     {
-        GuiRow target = { GUI_ROW_INSTALLED, 0U, 0U };
-        int8_t row    = -1;
-
-        if ( gui_details_target(me, &target, &row) && (0 <= row) )
+        /* It has gone: the card is about to say so. */
+    }
+    else if ( KGUI_DETAILS_PILL_LEFT == which )
+    {
+        if ( 0 <= row )
         {
             (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
             if ( row != me->sel_idx )
@@ -13543,10 +13672,11 @@ static void gui_details_act(Gui * const me, kgui_details_pill_t which, bool remo
             KLOG_N(TAG, "details: open %s", gui_row_name(me, (uint8_t)row));
             gui_launch_selection(me, "details");
         }
-    }
-    else if ( (GUI_SHEET_REMOVE == me->sheet) && (KGUI_DETAILS_PILL_LEFT == which) )
-    {
-        gui_sheet_keep_act(me, remote);
+        else
+        {
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+            gui_launch_installed(me, target.idx, "details", NULL);
+        }
     }
     else if ( me->rm_out )
     {
@@ -13554,66 +13684,75 @@ static void gui_details_act(Gui * const me, kgui_details_pill_t which, bool remo
          * the names kept for it (a card left with home does not end it), and
          * AO_AppMgr would refuse a second while it works. */
         KLOG_N(TAG, "remove: the erase of %s is still out; this one is refused", me->rm_name);
-        kgui_hint_alert(kgui_dtext_remove_end((uint8_t)KODE_DENIED));
+        kgui_hint_alert(KGUI_CARD_BUSY);
     }
-    else if ( GUI_SHEET_DETAILS == me->sheet )
+    else if ( gui_remove_name(me, &target) )
     {
-        GuiRow target = { GUI_ROW_INSTALLED, 0U, 0U };
-        int8_t row    = -1;
-
-        if ( gui_details_target(me, &target, &row) && gui_remove_name(me, &target) )
+        if ( GUI_INST_CONSENT == me->inst_stage )
         {
-            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
-            me->rm_busy = true;
-            gui_sheet_open_kind(me, GUI_SHEET_REMOVE);
+            /* A question another card covered: its install is given up. */
+            gui_install_clear(me);
         }
-    }
-    else if ( GUI_SHEET_REMOVE == me->sheet )
-    {
-        if ( (khal_time_ms() - me->rm_ask_ms) < GUI_REMOVE_GUARD_MS )
-        {
-            KLOG_D(TAG, "remove: the question takes no answer yet");
-        }
-        else if ( me->rm_installed && !gui_installed_has(me, me->rm_name) )
-        {
-            /* The app left while the question stood (the console, another
-             * write): there is nothing to erase, and the question goes as
-             * a finished Remove would, rather than stay with a dead pill. */
-            KLOG_N(TAG, "remove: %s had already left the list; nothing is asked",
-                   me->rm_name);
-            me->rm_since_ms = khal_time_ms();
-            gui_remove_done(me, (uint8_t)KODE_OK);
-        }
-        else
-        {
-            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
-            me->rm_busy = true;
-            gui_remove_go(me);
-        }
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        me->rm_busy = true;
+        gui_sheet_open_kind(me, GUI_SHEET_REMOVE);
     }
     else
     {
-        /* The wait takes no answer. */
+        /* Nothing the erase could be asked for by name. */
     }
 }
 
 /**
- * @brief The question is answered yes: AO_AppMgr is asked to take everything
- *        of the app off the board, and the card turns into the wait.
+ * @brief The question is answered yes, or a Delete that did not end well is
+ *        asked for again.
+ *
+ * An app that left meanwhile (the console, another write) has nothing to
+ * erase, and the card says it is deleted.
+ *
+ * @param me The AO.
+ */
+static void gui_remove_confirm(Gui * const me)
+{
+    if ( me->rm_busy || me->rm_out )
+    {
+        KLOG_D(TAG, "remove: an answer is on its way; this one is ignored");
+    }
+    else if ( me->rm_installed && !me->rm_over && !gui_installed_has(me, me->rm_name) )
+    {
+        KLOG_N(TAG, "remove: %s had already left the list; nothing is asked", me->rm_name);
+        me->rm_busy     = true;
+        me->rm_since_ms = khal_time_ms();
+        gui_sheet_open_kind(me, GUI_SHEET_REMOVING);
+        gui_remove_done(me, KGUI_REMOVE_GONE);
+    }
+    else
+    {
+        me->rm_busy = true;
+        gui_remove_go(me);
+    }
+}
+
+/**
+ * @brief AO_AppMgr is asked to take everything of the app off the board, and
+ *        the card turns into the wait.
  *
  * AO_AppMgr publishes the end of every erase (APP_ERASE_DONE_SIG), a refusal
  * included: gui_remove_ended() takes the one that names this app, and
- * gui_remove_tick() bounds the wait for it.
+ * gui_remove_tick() bounds the wait for it. The wait is posted BEFORE the
+ * request: AO_AppMgr can answer at once, and its answer must land behind the
+ * card it is written on.
  *
  * @param me The AO.
  */
 static void gui_remove_go(Gui * const me)
 {
     KLOG_N(TAG, "remove: %s asked of AO_AppMgr", me->rm_name);
-    appmgr_erase_request(me->rm_name);
     me->rm_since_ms = khal_time_ms();
     me->rm_out      = true;
+    me->rm_over     = false;
     gui_sheet_open_kind(me, GUI_SHEET_REMOVING);
+    appmgr_erase_request(me->rm_name);
 }
 
 /**
@@ -13669,45 +13808,44 @@ static void gui_forget_app(Gui * const me, const char *project)
 }
 
 /**
- * @brief The wait is over: the card goes, the launcher says how the erase
- *        ended, and the lists are asked again.
+ * @brief The wait is over: the card says how the erase ended, and the lists
+ *        are asked again.
  *
- * An erase that left nothing is said by the notice that names the app; any
- * other end by a hint (kgui_dtext_remove_end()). The files and the apps are
- * asked about again either way, so the rows are what the media hold now.
+ * With the card already left, an app that went needs no word and any other
+ * end is a hint (kgui_dtext_remove_hint()). The files and the apps are asked
+ * about again either way, so the rows are what the media hold now.
  *
- * @param me     The AO.
- * @param status How the erase ended: AppEraseDoneEvt.status, or KODE_TIMEOUT
- *               when no end came.
+ * @param me  The AO.
+ * @param end How the erase ended.
  */
-static void gui_remove_done(Gui * const me, uint8_t status)
+static void gui_remove_done(Gui * const me, kgui_remove_end_t end)
 {
-    const char * const words = kgui_dtext_remove_end(status);
+    const char * const words = kgui_dtext_remove_hint(end);
 
-    me->sheet_locked = false;
-    me->rm_busy      = false;
-    me->rm_out       = false;
-    if ( NULL == words )
+    me->rm_busy    = false;
+    me->rm_out     = false;
+    me->rm_over    = true;
+    me->rm_over_ms = khal_time_ms();
+    me->rm_end     = (uint8_t)end;
+    KLOG_N(TAG, "remove: %s ended after %u ms as %u", me->rm_name,
+           (unsigned)(me->rm_over_ms - me->rm_since_ms), (unsigned)end);
+    gui_request_list(me);
+    gui_request_installed(me);
+    if ( GUI_SHEET_REMOVING == me->sheet )
     {
-        char t[GUI_NOTICE_BYTES];
-
-        KLOG_N(TAG, "remove: %s left the board after %u ms", me->rm_name,
-               (unsigned)(khal_time_ms() - me->rm_since_ms));
-        (void)snprintf(t, sizeof(t), "%.32s was removed", me->rm_label);
-        gui_visit(me, GUI_VISIT_NOTICE, t);
+        if ( NULL != words )
+        {
+            (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        }
+        gui_sheet_fill_again(me);
+    }
+    else if ( (NULL != words) && (GUI_SHEET_REMOVE != me->sheet) )
+    {
+        kgui_hint_alert(words);
     }
     else
     {
-        KLOG_W(TAG, "remove: the erase of %s ended with code %u after %u ms: %s",
-               me->rm_name, (unsigned)status,
-               (unsigned)(khal_time_ms() - me->rm_since_ms), words);
-        kgui_hint_alert(words);
-    }
-    gui_request_list(me);
-    gui_request_installed(me);
-    if ( (GUI_SHEET_REMOVING == me->sheet) || (GUI_SHEET_REMOVE == me->sheet) )
-    {
-        gui_sheet_close(me);
+        /* The card is on its way, or nobody needs telling. */
     }
 }
 
@@ -13725,7 +13863,7 @@ static void gui_remove_ended(Gui * const me, AppEraseDoneEvt const * const d)
 {
     bool const mine = me->rm_out && (strcmp(d->name, me->rm_name) == 0);
 
-    if ( ((uint8_t)KODE_OK == d->status) || ((uint8_t)KODE_IO_ERROR == d->status) )
+    if ( ((uint8_t)KODE_OK == d->status) || d->image )
     {
         gui_forget_app(me, d->name);
     }
@@ -13742,15 +13880,17 @@ static void gui_remove_ended(Gui * const me, AppEraseDoneEvt const * const d)
         {
             card = "there";
         }
-        KLOG_N(TAG, "remove: %s: image %s; partition %u gone, %u left; card %s, %u gone, %u left",
-               d->name, image, (unsigned)d->fs.files, (unsigned)d->fs.left,
+        KLOG_N(TAG, "remove: %s: status %u, image %s; partition %u gone, %u left; card %s, %u gone, %u left",
+               d->name, (unsigned)d->status, image, (unsigned)d->fs.files, (unsigned)d->fs.left,
                card, (unsigned)d->sd.files, (unsigned)d->sd.left);
-        gui_remove_done(me, d->status);
+        gui_remove_done(me, kgui_dtext_remove_end(d->status, d->image,
+                                                  (uint32_t)d->fs.files + (uint32_t)d->sd.files));
     }
 }
 
 /**
- * @brief The Remove's share of the tick: the bound on the wait for its end.
+ * @brief The Remove's share of the tick: the bound on the wait for its end,
+ *        and the end of the card that says the app is deleted.
  *
  * AO_AppMgr answers every erase; GUI_REMOVE_WAIT_MS is past the longest it
  * waits for AO_Storage, so reaching it means the end was lost.
@@ -13761,7 +13901,15 @@ static void gui_remove_tick(Gui * const me)
 {
     if ( me->rm_out && ((khal_time_ms() - me->rm_since_ms) >= GUI_REMOVE_WAIT_MS) )
     {
-        gui_remove_done(me, (uint8_t)KODE_TIMEOUT);
+        gui_remove_done(me, KGUI_REMOVE_FAILED);
+    }
+    if ( (GUI_SHEET_REMOVING == me->sheet) && me->rm_over && !me->rm_busy
+        && ((uint8_t)KGUI_REMOVE_GONE == me->rm_end)
+        && ((khal_time_ms() - me->rm_over_ms) >= GUI_REMOVE_DONE_MS) )
+    {
+        /* Once: the close is posted, and the ticks before it find it asked. */
+        me->rm_busy = true;
+        gui_sheet_close(me);
     }
 }
 
@@ -13968,7 +14116,7 @@ static void gui_details_navigate(Gui * const me, kdrv_button_t b, bool pressed)
             me->top_armed = false;
             KLOG_D(TAG, "sheet: top released after %u ms",
                    (unsigned)(khal_time_ms() - me->top_press_ms));
-            gui_details_act(me, kgui_details_focus(), me->btn_remote);
+            gui_details_act(me, kgui_details_focus());
         }
         else
         {
@@ -14094,13 +14242,9 @@ static void gui_face_icon(Gui const * const me, const GuiFace *face, uint8_t slo
 static void gui_face_look(const GuiFace *face, const lv_image_dsc_t *image,
                           kgui_icon_spec_t *out)
 {
-    char mono[3];
-
     (void)memset(out, 0, sizeof(*out));
     out->image = image;
-    gui_mono_letters(face, mono);
-    out->mono[0] = mono[0];
-    out->mono[1] = mono[1];
+    gui_mono_letters(face, out->mono);
     /* The disc the row wears (gui_row_disc()), so the icon that flies from
      * it is the same one. */
     out->ground = gui_light_ground(face);
@@ -14436,6 +14580,10 @@ static const char *gui_launch_word(Gui const * const me)
     {
         word = "asking";
     }
+    else if ( GUI_INST_CONSENT == me->inst_stage )
+    {
+        word = "asking before an app goes";
+    }
     else if ( GUI_INST_WRITING == me->inst_stage )
     {
         word = "writing";
@@ -14535,6 +14683,7 @@ static void gui_evict_ask(Gui * const me)
     {
         me->inst_ask_ms = khal_time_ms();
         me->inst_out    = true;
+        me->lose_n      = 0U;
         if ( !appmgr_evict_query(me->inst_size, me->inst_project, &me->super) )
         {
             me->inst_out = false;
@@ -14662,13 +14811,99 @@ static void gui_evict_end(Gui * const me, AppEvictEndEvt const * const e)
     }
     else
     {
-        /* Room is made and nobody is asked (it loads, and that
-         * is it). AO_AppMgr evicts the apps the card holds a copy of; one
-         * it must evict that has none yet is copied first, with the write
-         * said at 0 % while it is, and the install goes on by itself. */
-        KLOG_N(TAG, "install: %u app(s) make room for %s", (unsigned)e->victims,
-               me->write_name);
-        gui_install_write(me);
+        /* Room is made with no question for the apps the card holds a copy
+         * of; for each one with none the person is asked first. */
+        KLOG_N(TAG, "install: %u app(s) make room for %s, %u with no copy", (unsigned)e->victims,
+               me->inst_file, (unsigned)me->lose_n);
+        if ( 0U < me->lose_n )
+        {
+            me->inst_stage = GUI_INST_CONSENT;
+            me->lose_at    = 0U;
+            gui_sheet_open_kind(me, GUI_SHEET_REMOVE);
+        }
+        else
+        {
+            gui_install_write(me);
+        }
+    }
+}
+
+/**
+ * @brief One app the install would evict: keep its name when the card holds
+ *        no copy of it.
+ *
+ * @param me The AO.
+ * @param v  The app.
+ */
+static void gui_evict_entry(Gui * const me, AppEvictEntryEvt const * const v)
+{
+    if ( (GUI_INST_ASKING == me->inst_stage) && !v->on_card && (KODE_APP_EVICT_MAX > me->lose_n)
+        && (strcmp(v->name, me->inst_project) != 0) )
+    {
+        (void)snprintf(me->lose_name[me->lose_n], sizeof(me->lose_name[me->lose_n]), "%s", v->name);
+        ++me->lose_n;
+    }
+}
+
+/**
+ * @brief Write the question before an app with no copy makes room: Keep and
+ *        a red Remove.
+ *
+ * Keep and every other way out of the card give the install up
+ * (gui_install_clear(), in the card's exit).
+ *
+ * @param me The AO.
+ */
+static void gui_lose_fill(Gui * const me)
+{
+    const char * const    project = me->lose_name[me->lose_at];
+    const GuiFace * const face    = gui_face_by_project(me, project);
+    const char           *name    = project;
+    char                  title[KGUI_DTEXT_TITLE_MAX];
+
+    if ( NULL != face )
+    {
+        name = face->name;
+    }
+    me->sheet_locked = false;
+    (void)snprintf(title, sizeof(title), "Remove %s?", name);
+    gui_frame_begin(me);
+    gui_ask_card(me, title, KGUI_DTEXT_LOSE_BODY, KGUI_DTEXT_KEEP, KGUI_DTEXT_REMOVE, GUI_ACT_DANGER);
+}
+
+/**
+ * @brief The app on the card may go: ask about the next one, or write.
+ *
+ * @param me The AO.
+ */
+static void gui_lose_confirm(Gui * const me)
+{
+    if ( me->pair_done )
+    {
+        KLOG_D(TAG, "install: the answer is taken already");
+    }
+    else
+    {
+        me->pair_done = true;
+        KLOG_N(TAG, "install: %s may go", me->lose_name[me->lose_at]);
+        ++me->lose_at;
+        if ( me->lose_at < me->lose_n )
+        {
+            gui_sheet_refill(me);
+        }
+        else
+        {
+            /* The question was about no row; the write is about the file's. */
+            for ( uint8_t i = 0U; i < me->row_count; ++i )
+            {
+                if ( (GUI_ROW_FILE == me->rows[i].kind)
+                    && (strcmp(gui_row_name(me, i), me->inst_file) == 0) )
+                {
+                    me->sheet_row = (int8_t)i;
+                }
+            }
+            gui_install_write(me);
+        }
     }
 }
 
@@ -15331,8 +15566,9 @@ static void gui_welcome_mark(const char *word)
  *
  * Counted from Kody being put in his scene, where the way back from Welcome
  * finds him awake in his loop (face_wake_up), and only with him awake on a
- * bare face. A face that is never seen awake leaves the key `pending` for the
- * next boot, as kshell's dark glass does.
+ * bare face. The key says so once the line is on the glass (gui_pill_tick()):
+ * a face that is never seen awake leaves it `pending` for the next boot, as
+ * kshell's dark glass does.
  *
  * @param me The AO.
  */
@@ -15343,8 +15579,7 @@ static void gui_welcome_tick(Gui * const me)
                             khal_time_ms()) )
     {
         gui_visit(me, GUI_VISIT_NOTICE, KGUI_WELCOME_TEXT);
-        gui_welcome_mark(KGUI_WELCOME_DONE);
-        KLOG_N(TAG, "welcome: greeted, done");
+        KLOG_N(TAG, "welcome: the greeting goes to the face");
     }
 }
 
@@ -17406,8 +17641,7 @@ static void gui_curtain_look(Gui * const me, lv_obj_t const * const shot)
  * @brief Put the curtain's objects where the page stands.
  *
  * The settings cue says the curtain would open if the finger let go, and only
- * while a finger follows: a spring has no finger to tell. The lock pull has
- * its own, a hint in the top band, held while letting go would lock.
+ * while a finger follows: a spring has no finger to tell.
  *
  * @param me  The AO.
  * @param now khal_time_ms().
@@ -17429,14 +17663,6 @@ static void gui_curtain_place(Gui * const me, uint32_t now)
     me->curtain_arm = armed;
     kgui_curtain_show(gui_curtain_offset(me),
                       armed && (GUI_CURTAIN_SETTINGS == me->curtain_kind));
-    if ( armed && gui_curtain_is_face(me->curtain_kind) )
-    {
-        kgui_hint_hold(KGUI_CURTAIN_LOCK_TEXT);
-    }
-    else
-    {
-        kgui_hint_clear();
-    }
 }
 
 /**
@@ -19061,8 +19287,7 @@ static void gui_idle_rearm(Gui * const me)
  * while a write runs and while a curtain is still moving. When it
  * runs out it POSTS the door and restarts, so it asks once: the tick is the
  * parent's, and a child must hand it up rather than transition out of it.
- * Set to never, it counts and never posts: the count is also the clock the
- * empty launcher brings Kody back by (gui_empty_tick()).
+ * Set to never, it counts and never posts.
  *
  * @param me The AO.
  */
@@ -20672,7 +20897,8 @@ static void gui_sheet_action(Gui * const me, const char *word,
     }
     /* The pill of a system screen is its own size, and the kit's button is the
      * kit's for every other sheet. */
-    kgui_sys_pill(me->sheet_card, gui_sheet_framed(me->sheet), word);
+    kgui_sys_pill(me->sheet_card,
+                  gui_sheet_framed(me->sheet) || (gui_sheet_is_details(me->sheet) && me->dt_gone), word);
     lv_color_t const ground = gui_action_ground(role);
 
     lv_obj_set_style_bg_color(btn, ground, LV_PART_MAIN);
@@ -20949,7 +21175,7 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
         case GUI_SHEET_POWEROFF: {
             /* The card asked, and this is the answer: the one place the
              * ending is requested from. On the cable AO_LowPower refuses
-             * and says why (gui_lp_refused()); the card stays. */
+             * and gui_lp_refused() takes the card away and says so. */
             if ( me->vbus )
             {
                 /* On the cable the card only says why it cannot: its OK
@@ -20960,6 +21186,20 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
             }
             KLOG_N(TAG, "turn off: confirmed");
             gui_power_off();
+            break;
+        }
+        case GUI_SHEET_REMOVE:
+        case GUI_SHEET_REMOVING: {
+            /* Delete, and Retry on the card that says it did not end well;
+             * or Remove, of an app that makes room for another. */
+            if ( GUI_INST_CONSENT == me->inst_stage )
+            {
+                gui_lose_confirm(me);
+            }
+            else
+            {
+                gui_remove_confirm(me);
+            }
             break;
         }
         case GUI_SHEET_RESET: {
@@ -22926,8 +23166,8 @@ static void gui_lines_join(char *out, size_t size, const char *l1, const char *l
  * @param kind Which sheet.
  * @return true for a write, its failure, an app that stopped, a critical
  *         battery, a pairing, "Turn off?", the factory reset's two cards,
- *         a newer kodeOS, the question before forgetting and kodeOS's
- *         own fault.
+ *         a newer kodeOS, the question before forgetting, an app's
+ *         question before Delete and its wait, and kodeOS's own fault.
  */
 static bool gui_sheet_framed(GuiSheet kind)
 {
@@ -22936,6 +23176,7 @@ static bool gui_sheet_framed(GuiSheet kind)
            || (GUI_SHEET_PAIRING == kind) || (GUI_SHEET_POWEROFF == kind)
            || (GUI_SHEET_RESET == kind) || (GUI_SHEET_RESETTING == kind)
            || (GUI_SHEET_UPDATE == kind) || (GUI_SHEET_FORGET == kind)
+           || (GUI_SHEET_REMOVE == kind) || (GUI_SHEET_REMOVING == kind)
            || (GUI_SHEET_FAULT == kind);
 }
 
@@ -22943,7 +23184,7 @@ static bool gui_sheet_framed(GuiSheet kind)
  * @brief Whether the edge along the glass stays as it is across a card's
  *        being written again.
  *
- * The write, the pairing, the factory reset's wait and, with the send in the
+ * The write, the pairing, the waits of the factory reset and of a Delete and, with the send in the
  * build, the fault notice's send draw it; the notice's own face takes it off
  * (gui_fault_notice_fill()).
  *
@@ -22953,7 +23194,7 @@ static bool gui_sheet_framed(GuiSheet kind)
 static bool gui_sheet_edged(GuiSheet kind)
 {
     bool edged = (GUI_SHEET_OPENING == kind) || (GUI_SHEET_PAIRING == kind)
-                 || (GUI_SHEET_RESETTING == kind);
+                 || (GUI_SHEET_RESETTING == kind) || (GUI_SHEET_REMOVING == kind);
 
 #if CONFIG_KODEOS_DUMP_HTTP
     edged = edged || (GUI_SHEET_FAULT == kind);    /* the send's faces */
@@ -23447,12 +23688,21 @@ static void gui_sheet_fill(Gui * const me)
             break;
         }
         case GUI_SHEET_REMOVE: {
-            /* THE QUESTION before the erase (gui_remove_fill()). */
-            gui_remove_fill(me);
+            /* THE QUESTION before the erase (gui_remove_fill()), or before
+             * an app makes room for another (gui_lose_fill()). */
+            if ( GUI_INST_CONSENT == me->inst_stage )
+            {
+                gui_lose_fill(me);
+            }
+            else
+            {
+                gui_remove_fill(me);
+            }
             break;
         }
         case GUI_SHEET_REMOVING: {
-            /* THE WAIT while the app leaves the board (gui_removing_fill()). */
+            /* THE WAIT while the app leaves the board, and how that ended
+             * (gui_removing_fill()). */
             gui_removing_fill(me);
             break;
         }
@@ -30831,9 +31081,7 @@ static bool gui_empty_load(Gui * const me)
  *        back.
  *
  * What the top button's release and a tap on Kody do on the empty launcher
- * (its hold is Settings', as everywhere), and what GUI_EMPTY_BACK_MS without
- * input does once the QR
- * stands (gui_empty_tick()). From Kody's look, the hint goes, he is paused -
+ * (its hold is Settings', as everywhere). From Kody's look, the hint goes, he is paused -
  * so the slide moves a picture of him and rasterises nothing - and he slides
  * down off the glass; the QR shows once he is gone (gui_empty_arrive()). From
  * the QR's, the QR goes and he slides back up, still paused; once he stands
@@ -30951,9 +31199,9 @@ static void gui_empty_slid(lv_anim_t *a)
 /**
  * @brief Kody has finished a slide: the look it led to.
  *
- * Off the glass, the QR shows in his place, and the time that brings him
- * back counts from the last input (gui_empty_tick()). Back on it, the hint
- * shows over him, and the launcher's tick lets him play.
+ * Off the glass, the QR shows in his place and stays until it is asked to
+ * go. Back on it, the hint shows over him, and the launcher's tick lets him
+ * play.
  *
  * @param me The AO.
  */
@@ -31013,10 +31261,7 @@ static void gui_empty_enter(Gui * const me)
 /**
  * @brief The empty state's share of the launcher's tick.
  *
- * In this order: answer a tap on Kody; bring him back once the QR has stood
- * GUI_EMPTY_BACK_MS since the last input - idle_ms, the clock the
- * auto-lock counts on, so what holds that count (a finger resting, a button
- * held down, a card up) holds this one too; and let him play exactly
+ * In this order: answer a tap on Kody; and let him play exactly
  * while he can be seen: in his own look, the box up, the launcher landed
  * (gui_launcher_landed()) and no card over it. Anything else pauses him - rows
  * hiding the box, a card, a slide, the QR - and lv_lottie alone would not:
@@ -31039,11 +31284,6 @@ static void gui_empty_tick(Gui * const me)
         {
             gui_empty_toggle(me, "tap on Kody");
         }
-    }
-    if ( (GUI_EMPTY_QR == me->empty_look) && (0U == me->row_count)
-        && ((khal_time_ms() - me->idle_ms) >= GUI_EMPTY_BACK_MS) )
-    {
-        gui_empty_toggle(me, "20 s without input");
     }
     if ( (GUI_EMPTY_KODY == me->empty_look) && (0U == me->row_count)
         && (GUI_SHEET_NONE == me->sheet) && gui_launcher_landed() )
@@ -31414,6 +31654,8 @@ static void gui_side_lift(Gui * const me, int32_t x, int32_t y)
 #define GUI_JOKE_MIN_MS     120000U
 #define GUI_JOKE_SPAN_MS    60000U
 #define GUI_PILL_ALONE_MS   4000U   /**< A notice with no Kody to read it. */
+#define GUI_VISIT_STALE_MS  300000U /**< A notice that has waited this long for the face is dropped. */
+#define GUI_VISIT_NAME_MS   5000U   /**< How long a notice about an app waits for the app's name. */
 #define GUI_PILL_PLUG_MS    3200U   /**< With <scene>_enchufado, from its start. */
 #define GUI_PILL_RIDE_AT_MS 198U    /**< <scene>_lee_aviso's f6. */
 #define GUI_PILL_RIDE_MS    2343U   /**< ...to f76. */
@@ -31456,6 +31698,82 @@ static bool gui_face_ask(Gui * const me, kui_pack_trigger_t t, GuiVisit pill)
 }
 
 /**
+ * @brief The notice's line alone, with no Kody to read it.
+ *
+ * @param me The AO, pill_text written.
+ */
+static void gui_pill_alone(Gui * const me)
+{
+    me->pill_wait   = (uint8_t)GUI_VISIT_NONE;
+    me->pill_due    = true;
+    me->pill_on_ms  = khal_time_ms();
+    me->pill_off_ms = me->pill_on_ms + GUI_PILL_ALONE_MS;
+}
+
+/**
+ * @brief Write the notice about the app that has just been installed, its
+ *        name cut with dots when the line has no room for all of it.
+ *
+ * @param me    The AO.
+ * @param label What the app is called.
+ */
+static void gui_visit_name(Gui * const me, const char *label)
+{
+    char   name[GUI_NOTICE_BYTES];
+    size_t drop = 0U;
+    bool   fits = false;
+
+    while ( (!fits) && (strlen(label) > drop) )
+    {
+        if ( kgui_name_cut(label, drop, name, sizeof(name)) )
+        {
+            lv_point_t said;
+
+            /* cppcheck-suppress nullPointer ; the format is a literal */
+            fits = ((size_t)snprintf(me->visit, sizeof(me->visit), GUI_NOTICE_READY, name)
+                    < sizeof(me->visit));
+            kgui_text_size(&said, me->visit, &kui_font_body);
+            fits = fits && (KGUI_FACE_NOTICE_W >= said.x);
+        }
+        ++drop;
+    }
+}
+
+/**
+ * @brief Whether the notice that waits for the face has its words.
+ *
+ * One about an app is written when it goes, not when it is asked for: the
+ * list that holds the app's name is asked again after every write, and its
+ * folder answers after the list. GUI_VISIT_NAME_MS is the longest that is
+ * waited; the name known by then is said.
+ *
+ * @param me The AO, with a notice that waits.
+ * @return true when me->visit is what the face is to say.
+ */
+static bool gui_visit_worded(Gui * const me)
+{
+    if ( '\0' != me->visit_app[0] )
+    {
+        const GuiFace *face = NULL;
+
+        for ( uint8_t i = 0U; (i < me->installed_count) && (NULL == face); ++i )
+        {
+            if ( strcmp(me->installed[i].name, me->visit_app) == 0 )
+            {
+                face = &me->installed[i].face;
+            }
+        }
+        if ( ((NULL != face) && face->settled)
+            || (GUI_VISIT_NAME_MS <= (khal_time_ms() - me->visit_ms)) )
+        {
+            gui_visit_name(me, gui_installed_label(me, me->visit_app));
+            me->visit_app[0] = '\0';
+        }
+    }
+    return '\0' == me->visit_app[0];
+}
+
+/**
  * @brief What Kody does on his own: the apocrifa's ks_face_poll().
  *
  * A notice that waited first, then a look, the time and the joke; one at a
@@ -31486,12 +31804,17 @@ static void gui_face_poll(Gui * const me)
         }
         me->hour_was = h;
     }
+    if ( ((uint8_t)GUI_VISIT_NONE != me->visit_kind) && (GUI_VISIT_STALE_MS <= (now - me->visit_ms)) )
+    {
+        KLOG_D(TAG, "face: a notice waited too long; dropped");
+        me->visit_kind = (uint8_t)GUI_VISIT_NONE;
+    }
     if ( !gui_screen_bare(me, kgui_screen_face) || (GUI_SHEET_NONE != me->sheet)
         || !me->face_woke || me->face_react_owed || kui_kody_is_reacting(me->face_kody) )
     {
         return;
     }
-    if ( (uint8_t)GUI_VISIT_NONE != me->visit_kind )
+    if ( ((uint8_t)GUI_VISIT_NONE != me->visit_kind) && gui_visit_worded(me) )
     {
         GuiVisit const           kind = (GuiVisit)me->visit_kind;
         kui_pack_trigger_t const t    = (GUI_VISIT_PLUG == kind) ? KUI_PACK_TRIGGER_PLUG : KUI_PACK_TRIGGER_NOTICE;
@@ -31500,10 +31823,8 @@ static void gui_face_poll(Gui * const me)
         if ( !kgui_assets_has_trigger(me->face_scene_on, t) )
         {
             /* No Kody to read it: the line alone. */
-            me->visit_kind  = (uint8_t)GUI_VISIT_NONE;
-            me->pill_due    = true;
-            me->pill_on_ms  = now;
-            me->pill_off_ms = now + GUI_PILL_ALONE_MS;
+            me->visit_kind = (uint8_t)GUI_VISIT_NONE;
+            gui_pill_alone(me);
         }
         else if ( gui_face_ask(me, t, kind) )
         {
@@ -31579,11 +31900,28 @@ static void gui_pill_tick(Gui * const me)
         me->pill_on_ms  = plug ? now : (now + GUI_PILL_RIDE_AT_MS);
         me->pill_off_ms = me->pill_on_ms + (plug ? GUI_PILL_PLUG_MS : GUI_PILL_RIDE_MS);
     }
+    if ( ((uint8_t)GUI_VISIT_NONE != me->pill_wait) && (!me->face_react_owed)
+        && !kui_kody_is_reacting(me->face_kody) )
+    {
+        /* The reaction it was to ride did not come: its file was read while
+         * he was still waking, or he went on another scene. The notice waits
+         * again, unless a newer one does. */
+        if ( (uint8_t)GUI_VISIT_NONE == me->visit_kind )
+        {
+            me->visit_kind = me->pill_wait;
+        }
+        me->pill_wait = (uint8_t)GUI_VISIT_NONE;
+    }
     if ( me->pill_due && ((int32_t)(now - me->pill_on_ms) >= 0) )
     {
         me->pill_due = false;
         me->pill_up  = true;
         kgui_screen_face_notice(me->pill_text);
+        if ( (strcmp(me->pill_text, KGUI_WELCOME_TEXT) == 0) && kgui_welcome_seen(&me->welcome) )
+        {
+            gui_welcome_mark(KGUI_WELCOME_DONE);
+            KLOG_N(TAG, "welcome: greeted, done");
+        }
     }
     if ( me->pill_up && ((int32_t)(now - me->pill_off_ms) >= 0) )
     {
@@ -31614,8 +31952,23 @@ static void gui_pill_clear(Gui * const me)
  */
 static void gui_visit(Gui * const me, GuiVisit kind, const char *text)
 {
-    me->visit_kind = (uint8_t)kind;
+    me->visit_kind   = (uint8_t)kind;
+    me->visit_ms     = khal_time_ms();
+    me->visit_app[0] = '\0';
     (void)snprintf(me->visit, sizeof(me->visit), "%s", text);
+}
+
+/**
+ * @brief The notice that an app has just been installed: its words are
+ *        written once its name is known (gui_visit_worded()).
+ *
+ * @param me      The AO.
+ * @param project The app's project name.
+ */
+static void gui_visit_ready(Gui * const me, const char *project)
+{
+    gui_visit(me, GUI_VISIT_NOTICE, "");
+    (void)snprintf(me->visit_app, sizeof(me->visit_app), "%s", project);
 }
 
 /**
@@ -34034,8 +34387,8 @@ static void on_face_loaded(lv_event_t *e)
 }
 
 /**
- * @brief A yellow pill is up: the tap or the top button opens what it asks
- *        for, the Time page or the list of zones.
+ * @brief A yellow pill is up: a tap on it or the top button opens what it
+ *        asks for, the Time page or the list of zones.
  *
  * @param me The AO.
  * @return true when the press was the pill's.
@@ -34064,7 +34417,8 @@ static bool gui_face_prompt_open(Gui * const me)
 }
 
 /**
- * @brief A tap on the face: Apps.
+ * @brief A tap on the face: Apps, or what a yellow pill asks for when the
+ *        finger landed on it.
  *
  * The recognizer's tap (gui_gesture_end()), anywhere on the glass, and only
  * on the face itself, bare (gui_screen_bare()). The door is posted: the
@@ -34074,10 +34428,15 @@ static bool gui_face_prompt_open(Gui * const me)
  */
 static void gui_face_tap(Gui * const me)
 {
-    if ( gui_screen_bare(me, kgui_screen_face) && (!gui_face_prompt_open(me)) )
+    if ( gui_screen_bare(me, kgui_screen_face) )
     {
-        me->door_mirrored = false;
-        gui_door_post(me, GUI_DOOR_LAUNCHER, "tap");
+        bool const pill = kgui_screen_face_prompt_at(me->gest_land_x, me->gest_land_y);
+
+        if ( (!pill) || (!gui_face_prompt_open(me)) )
+        {
+            me->door_mirrored = false;
+            gui_door_post(me, GUI_DOOR_LAUNCHER, "tap");
+        }
     }
 }
 
@@ -34251,9 +34610,15 @@ static void gui_assets_notify(kgui_assets_ev_t ev, uint16_t arg)
                 {
                     KLOG_D(TAG, "face: Kody reacts (once its file was read)");
                 }
+                else if ( (NULL == look) && ((uint8_t)GUI_VISIT_NONE != me->pill_wait) )
+                {
+                    /* No reaction to ride: the line alone. */
+                    gui_pill_alone(me);
+                }
                 else
                 {
-                    me->pill_wait = (uint8_t)GUI_VISIT_NONE;
+                    /* He does not take it now: a notice that rode it waits
+                     * again (gui_pill_tick()). */
                 }
             }
             break;
@@ -36676,7 +37041,7 @@ static bool gui_hint_over_title(void)
  * AO_AppMgr skips the copy of an app that does not fit the card and says so
  * once for each card mounted; the person is told, to free some space.
  *
- * @param me The AO, its face awake, Apps or Settings on the glass.
+ * @param me The AO, Apps or Settings on the glass.
  */
 static void gui_card_full_say(Gui * const me)
 {
@@ -36686,9 +37051,22 @@ static void gui_card_full_say(Gui * const me)
 }
 
 /**
+ * @brief Say on the face that the card is full: on the line under the hour,
+ *        where every notice of the face goes.
+ *
+ * @param me The AO, its face awake.
+ */
+static void gui_card_full_visit(Gui * const me)
+{
+    me->card_full_due = false;
+    KLOG_N(TAG, "the card is full: an app's copy does not fit");
+    gui_visit(me, GUI_VISIT_NOTICE, GUI_HINT_CARD_FULL);
+}
+
+/**
  * @brief Say the card's "full" that came while the glass was out of sight.
  *
- * Called on the way into the face awake, Apps and Settings.
+ * Called on the way into Apps and Settings.
  *
  * @param me The AO.
  */
@@ -36862,27 +37240,36 @@ static void gui_lp_park(Gui * const me)
 }
 
 /**
- * @brief Say on the glass why the board did not go where this AO asked.
+ * @brief Say on the glass that the board did not switch off.
  *
- * The hint is the words AO_LowPower refused with, as it published them: the
- * reader is told, not left holding a card that did nothing (design rule 6).
+ * On the face, the line under the hour; over a card or another screen, the
+ * hint. AO_LowPower's own words for why are the log's.
  *
- * @param me The AO, awake.
+ * @param me   The AO, awake.
+ * @param face The face is on the glass, or on its way to it.
  */
-static void gui_lp_refusal_say(Gui * const me)
+static void gui_lp_refusal_say(Gui * const me, bool face)
 {
     me->lp_refused_due = false;
     KLOG_N(TAG, "power off refused (%s)", me->lp_refused);
-    kgui_hint_alert(me->lp_refused);
+    if ( face )
+    {
+        gui_visit(me, GUI_VISIT_NOTICE, GUI_HINT_NOT_OFF);
+    }
+    else
+    {
+        kgui_hint_alert(GUI_HINT_NOT_OFF);
+    }
 }
 
 /**
  * @brief AO_LowPower refused a request, or gave a round up.
  *
  * Only an answer to the facade's own source is this AO's: the Turn off
- * card is the one thing here that asks. The reason is said over the glass at
- * once, or at the wake when the glass is parked (a round that was abandoned has
- * already been through Gui_asleep).
+ * card is the one thing here that asks. The card goes, and it is said at
+ * once - on the face when the card stood on it - or at the wake when the
+ * glass is parked (a round that was abandoned has already been through
+ * Gui_asleep).
  *
  * @param me The AO.
  * @param r  The refusal.
@@ -36898,7 +37285,14 @@ static void gui_lp_refused(Gui * const me, LowPowerRefusedEvt const * const r)
         }
         else
         {
-            gui_lp_refusal_say(me);
+            bool const asked = (GUI_SHEET_POWEROFF == me->sheet);
+
+            gui_lp_refusal_say(me, gui_screen_bare(me, kgui_screen_face)
+                                   || (asked && (Q_STATE_CAST(&Gui_sheet_face) == me->super.super.state.fun)));
+            if ( asked )
+            {
+                gui_sheet_close(me);
+            }
         }
     }
 }
@@ -36939,7 +37333,7 @@ static QState gui_lp_resume(Gui * const me)
     KLOG_N(TAG, "awake again: back to the face");
     if ( me->lp_refused_due )
     {
-        gui_lp_refusal_say(me);
+        gui_lp_refusal_say(me, true);
     }
     /* A battery that went critical during the rest is said now, with the glass
      * back, and not a reading later. */
@@ -37343,7 +37737,7 @@ static QState gui_rest_unpark(Gui * const me)
     }
     if ( me->lp_refused_due )
     {
-        gui_lp_refusal_say(me);
+        gui_lp_refusal_say(me, false);
     }
     gui_battery_check(me, ((uint8_t)GUI_SET_BAT_CRIT == me->bat_state));
     return Q_TRAN(&Gui_rest);
@@ -38616,9 +39010,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
         }
         case APP_EVICT_ENTRY_SIG: {
             /* The answer to the question a file's install asked, posted to
-             * this AO alone: one app that writing it would evict. The
-             * install is decided by the end alone, so the entry is
-             * dropped. */
+             * this AO alone: one app that writing it would evict. */
+            gui_evict_entry(me, Q_EVT_CAST(AppEvictEntryEvt));
             status = Q_HANDLED();
             break;
         }
@@ -38717,10 +39110,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                  * mailbox - has nothing to announce. */
                 if ( '\0' != d->name[0] )
                 {
-                    char t[GUI_NOTICE_BYTES];
-
-                    (void)snprintf(t, sizeof(t), "%.32s is ready", d->name);
-                    gui_visit(me, GUI_VISIT_NOTICE, t);
+                    gui_visit_ready(me, d->name);
                 }
                 /* installed[] is stale the instant a write finishes: the
                  * directory just gained (or replaced) an entry. Ask both
@@ -40714,7 +41104,10 @@ static QState gui_awake_events(Gui * const me, QEvt const * const e)
     {
         case Q_ENTRY_SIG: {
             s_gui_state = "face";
-            gui_card_full_due_say(me);
+            if ( me->card_full_due )
+            {
+                gui_card_full_visit(me);
+            }
             /* The time without input counts from here: from the boot, from
              * the door that led to the face, from Rest and from a card that
              * has gone. */
@@ -40901,7 +41294,7 @@ static QState gui_awake_events(Gui * const me, QEvt const * const e)
             break;
         }
         case APP_CARD_FULL_SIG: {
-            gui_card_full_say(me);
+            gui_card_full_visit(me);
             status = Q_HANDLED();
             break;
         }
@@ -41439,16 +41832,11 @@ static QState gui_browsing_events(Gui * const me, QEvt const * const e)
             break;
         }
         case HOME_SIG: {
-            /* Home is the launcher, and the launcher is where we are: the
-             * hint in the top band says so. No buzz. */
+            /* Home is the root of the launcher: it closes the open group,
+             * and at the root it has nothing to do. */
             if ( (uint8_t)GUI_LEVEL_GROUP == me->level )
             {
-                /* Home is the root of the launcher: it closes the open group. */
                 (void)gui_level_back(me, "home");
-            }
-            else
-            {
-                kgui_hint(GUI_HINT_HOME);
             }
             status = Q_HANDLED();
             break;
@@ -41504,11 +41892,17 @@ static QState gui_browsing_events(Gui * const me, QEvt const * const e)
             }
             break;
         }
-        case BUTTON_EVT_SIG:
+        case BUTTON_EVT_SIG: {
+            /* Input, so the auto-lock's count starts again; the parent's map
+             * does the rest. */
+            gui_idle_rearm(me);
+            status = Q_SUPER(&Gui_running);
+            break;
+        }
         case TOUCH_EVT_SIG: {
             /* Input, so the auto-lock's count starts again - unless it is a
-             * still contact's release, which is nobody; the parent's map and
-             * touch feed do the rest, the lock's count included. */
+             * still contact's release, which is nobody; the parent's touch
+             * feed does the rest, the lock's count included. */
             if ( !Q_EVT_CAST(TouchEvt)->stale )
             {
                 gui_idle_rearm(me);
@@ -41558,6 +41952,7 @@ static QState gui_browsing_events(Gui * const me, QEvt const * const e)
              * is held. */
             gui_idle_check(me);
             gui_empty_tick(me);
+            gui_list_room_tick(me);
             status = Q_SUPER(&Gui_running);
             break;
         }
@@ -42323,6 +42718,17 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             }
             /* Kody on the fault notice stands still with the card gone. */
             gui_fault_kody_still(me);
+            if ( GUI_INST_CONSENT == me->inst_stage )
+            {
+                /* The app stays, so the install has no room. */
+                KLOG_N(TAG, "install: %s is not written; the app stays", me->inst_file);
+                gui_install_clear(me);
+            }
+            /* And so does the edge of a Delete. */
+            if ( GUI_SHEET_REMOVING == me->sheet )
+            {
+                gui_card_edge_off(me);
+            }
 #if CONFIG_KODEOS_DUMP_HTTP
             /* The send's edge goes with the card. */
             if ( GUI_SHEET_FAULT == me->sheet )

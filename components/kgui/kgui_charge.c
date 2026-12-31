@@ -54,7 +54,7 @@ void kgui_charge_words(kgui_charge_t state, uint8_t soc, char *out, size_t cap)
     switch ( state )
     {
         case KGUI_CHARGE_ON: {
-            (void)snprintf(out, cap, "Charging, %u %%", (unsigned)soc);
+            (void)snprintf(out, cap, "Charging, %u%%", (unsigned)soc);
             break;
         }
         case KGUI_CHARGE_FULL: {

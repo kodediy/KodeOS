@@ -128,6 +128,8 @@ run_suite kgui_clock -Ifont_shim -I"$sdk/kdrv/clocks/include" test_kgui_clock.c 
     kgui_text_px.c $fonts
 # The spaces a typed name loses at both ends.
 run_suite kgui_trim test_kgui_trim.c ../kgui_trim.c
+# An app's name made shorter: the letters of its disc and the cut with dots.
+run_suite kgui_name test_kgui_name.c ../kgui_name.c
 # What the Self-test page says about a run: counts in, words out.
 run_suite kgui_selftest test_kgui_selftest.c ../kgui_selftest.c
 # Kody's line drawing at Rest is pure too.
@@ -139,7 +141,7 @@ run_suite kgui_vib test_kgui_vib.c ../kgui_vib.c
 # The shelf of recents reads the rail's numbers (kgui_motion.h), whose headers
 # name the board's glass and the display's frame.
 run_suite kgui_shelf -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
-    -I"$sdk/kui/drag/include" test_kgui_shelf.c ../kgui_shelf.c -lm
+    -I"$sdk/kui/drag/include" test_kgui_shelf.c ../kgui_shelf.c ../kgui_motion.c -lm
 # Where a list stands.
 run_suite kgui_motion -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
     -I"$sdk/kui/drag/include" test_kgui_motion.c ../kgui_motion.c -lm

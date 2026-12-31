@@ -26,6 +26,7 @@ typedef struct {
     bool     armed;    /**< Kody has been put in his scene: the clock runs. */
     uint32_t woke_ms;  /**< When he was. */
     bool     said;     /**< The greeting went to the face this boot, and its line is not through. */
+    bool     seen;     /**< Its line has been on the glass. */
 } kgui_welcome_t;
 
 /**
@@ -64,8 +65,19 @@ void kgui_welcome_drop(kgui_welcome_t *w);
 bool kgui_welcome_due(kgui_welcome_t *w, bool woke, bool bare, uint32_t now_ms);
 
 /**
+ * @brief The greeting's line is on the glass.
+ *
+ * @param w The mark.
+ * @return true the first time, while the greeting is said: the key may say so.
+ */
+bool kgui_welcome_seen(kgui_welcome_t *w);
+
+/**
  * @brief The face's notices, read on every tick: the greeting's line is
  *        through once no notice waits for the face or shows on it.
+ *
+ * A line that is through and was never on the glass is owed again: a card or
+ * another notice took its place.
  *
  * @param w      The mark.
  * @param notice A notice waits for the face or is on it.

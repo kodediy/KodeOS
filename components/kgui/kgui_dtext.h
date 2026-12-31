@@ -17,6 +17,24 @@ extern "C" {
 #define KGUI_DTEXT_SIZE_MAX 12U  /**< A size's words, terminator included: "4096.0 MB". */
 #define KGUI_DTEXT_META_MAX 64U  /**< The line under the name, terminator included: a 15 character category, a 15 character version and a size, with two " · " of 4 bytes each between. */
 #define KGUI_DTEXT_DELETE_BODY "It's deleted with its files." /**< The body of the question before Delete. */
+#define KGUI_DTEXT_DELETE      "Delete"                       /**< The details' red pill and the question's. */
+#define KGUI_DTEXT_KEEP        "Keep"                         /**< The question's left pill: nothing is done. */
+#define KGUI_DTEXT_LOSE_BODY   "There's no copy on the microSD card." /**< The body of the question before an app makes room for another. */
+#define KGUI_DTEXT_REMOVE      "Remove"                       /**< ...and its red pill. */
+#define KGUI_DTEXT_GONE_LINE   "It's no longer in Apps."      /**< The body of the details of an app that has left the list. */
+
+#define KGUI_DTEXT_TITLE_MAX   64U  /**< A Delete card's title, terminator included: the longest words and a 31 character name. */
+#define KGUI_DTEXT_NAME_LINES  2    /**< Most lines the app's name takes on its details. */
+#define KGUI_DTEXT_WORDS_LINES 3    /**< Most lines the app's own words take there. */
+#define KGUI_DTEXT_LINES       4    /**< Most lines the two take together. */
+
+/**
+ * @brief What measures a line of the details in the body face.
+ *
+ * @param text The line.
+ * @return Its width, in pixels.
+ */
+typedef int32_t (*kgui_dtext_px_fn)(const char *text);
 
 /**
  * @brief Say a size: whole KB under 1 MB, MB with one decimal from there.
@@ -58,17 +76,77 @@ void kgui_dtext_meta(const char *category, const char *version, const char *size
                      size_t cap);
 
 /**
- * @brief What the launcher says when a Remove did not take everything.
+ * @brief The same line, short enough for its room: the category goes when the
+ *        whole of it is too wide.
  *
- * Reads the status the erase ended with (AppEraseDoneEvt.status, a
- * kode_status_t): something of the app would not go, the owner was busy,
- * there was nothing of that name, or no answer came.
- *
- * @param status How the erase ended.
- * @return The hint's words; NULL for an erase that left nothing, which the
- *         notice that names the app says instead.
+ * @param category The group's title; may be NULL or "".
+ * @param version  The version as the system has it; may be NULL or "".
+ * @param size     The size's words; may be NULL or "".
+ * @param px       What measures a line, in pixels.
+ * @param room     The widest the line may be.
+ * @param out      Receives the words, terminated.
+ * @param cap      Its size.
  */
-const char *kgui_dtext_remove_end(uint8_t status);
+void kgui_dtext_meta_fit(const char *category, const char *version, const char *size,
+                         kgui_dtext_px_fn px, int32_t room, char *out, size_t cap);
+
+/**
+ * @brief How many lines the app's own words may take under its name.
+ *
+ * @param name_lines The lines the name takes, 1 or KGUI_DTEXT_NAME_LINES.
+ * @return KGUI_DTEXT_WORDS_LINES, or fewer when the name takes more than one:
+ *         the two never pass KGUI_DTEXT_LINES.
+ */
+int32_t kgui_dtext_words_lines(int32_t name_lines);
+
+/** @brief How a Delete ended, for the person who asked for it. */
+typedef enum {
+    KGUI_REMOVE_GONE = 0,  /**< Nothing of the app is left, or there was nothing. */
+    KGUI_REMOVE_PART,      /**< Something of it went and something stayed. */
+    KGUI_REMOVE_BUSY,      /**< Nothing was touched: its owner was busy. */
+    KGUI_REMOVE_FAILED     /**< Nothing is known to have gone. */
+} kgui_remove_end_t;
+
+/**
+ * @brief How a Delete ended, from what the erase says of itself
+ *        (AppEraseDoneEvt).
+ *
+ * An erase that did not take everything is said by what it did, not by its
+ * status: one that stopped with the image already gone left files behind,
+ * and one that touched nothing left the app as it was.
+ *
+ * @param status The erase's status, a kode_status_t.
+ * @param image  The installed image went.
+ * @param files  How many of its files went.
+ * @return How it ended.
+ */
+kgui_remove_end_t kgui_dtext_remove_end(uint8_t status, bool image, uint32_t files);
+
+/**
+ * @brief The title of the card a Delete ends on.
+ *
+ * @param end  How it ended.
+ * @param name The app's name.
+ * @param out  Receives the words, terminated.
+ * @param cap  Its size.
+ */
+void kgui_dtext_remove_title(kgui_remove_end_t end, const char *name, char *out, size_t cap);
+
+/**
+ * @brief The sentence under that title.
+ *
+ * @param end How it ended.
+ * @return The sentence; NULL when the title says it all.
+ */
+const char *kgui_dtext_remove_line(kgui_remove_end_t end);
+
+/**
+ * @brief What a hint says of a Delete whose card has been left.
+ *
+ * @param end How it ended.
+ * @return The hint's words; NULL when everything went, which needs none.
+ */
+const char *kgui_dtext_remove_hint(kgui_remove_end_t end);
 
 #ifdef __cplusplus
 }
