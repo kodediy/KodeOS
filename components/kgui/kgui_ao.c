@@ -57,6 +57,7 @@
 #include "kgui_c5up.h"     /* the radio's own update: when the C5 is too old */
 #include "kdrv_c5.h"       /* the oldest kode_c5 this firmware works with */
 #include "kgui_span_label.h"  /* a length of time's English words, and the step round a setting's */
+#include "kgui_choice.h"   /* where a page of choices stands and which rows it shows */
 #include "kgui_clock.h"    /* the Time page: its zones, the step of each row, what the face asks for */
 #include "kgui_keyboard.h" /* the keypad card: a password or a hidden name, by multitap */
 #include "kgui_screens.h" /* this component's own screens and subjects */
@@ -274,6 +275,7 @@ typedef enum {
     GUI_SHEET_MORE,
     GUI_SHEET_TIME,
     GUI_SHEET_AUTOLOCK,
+    GUI_SHEET_CHOICE,     /* one value of a setting, among all it can have */
     GUI_SHEET_DETAILS,
     GUI_SHEET_OPENING,
     GUI_SHEET_FAILURE,
@@ -308,7 +310,7 @@ static const char *gui_sheet_kind_name(GuiSheet kind)
 {
     static const char *const NAMES[] = {
         "none", "wifi", "ble", "screen", "bat", "about", "more", "time",
-        "autolock", "details", "opening", "failure", "poweroff", "pairing",
+        "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
         "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
         "reset", "resetting", "update", "forget", "fault"
     };
@@ -424,6 +426,7 @@ static bool gui_sheet_is_page(GuiSheet kind)
         case GUI_SHEET_MORE:
         case GUI_SHEET_TIME:
         case GUI_SHEET_AUTOLOCK:
+        case GUI_SHEET_CHOICE:
         case GUI_SHEET_TEST:
         case GUI_SHEET_KODY: {
             page = true;
@@ -1490,7 +1493,8 @@ typedef enum {
 #define GUI_TAG_MORE_WIFI     75U   /* More's Wi-Fi row                     */
 #define GUI_TAG_MORE_BLE      76U   /* More's Bluetooth row                 */
 #define GUI_TAG_MORE_TIME     77U   /* More's Time row                      */
-#define GUI_TAG_TIME_ZONE     90U   /* Time: the zone, stepped              */
+#define GUI_TAG_TIME_ZONE     90U   /* Time: the zone, opens its list       */
+#define GUI_ZONE_OPEN_AT      10U   /* where the zones open with none chosen: Madrid's row */
 #define GUI_TAG_TIME_HOUR     91U   /* Time: the hour, stepped              */
 #define GUI_TAG_TIME_MIN      92U   /* Time: the minute, stepped            */
 #define GUI_TAG_TIME_DAY      93U   /* Time: the day, stepped               */
@@ -1506,6 +1510,13 @@ typedef enum {
 #define GUI_TAG_LOCK         400U   /* +i into s_locks[]                    */
 #define GUI_TAG_TEST_START   500U   /* Self-test: run it                    */
 #define GUI_TAG_TEST_ROW     600U   /* +AUTOTEST_ID_*: run that row again   */
+#define GUI_TAG_CHOICE      1000U   /* +the item a row of the page of choices shows */
+#define GUI_CHOICE_VALUE_MAX  48U   /* the words under a row of the page of choices */
+
+_Static_assert((KGUI_CHOICE_ROW_PX == KGUI_PAGE_RAIL_ROW_H)
+               && (KGUI_CHOICE_PITCH_PX == (KGUI_PAGE_RAIL_ROW_H + KGUI_PAGE_RAIL_GAP))
+               && (KGUI_CHOICE_TOP_PX == (KGUI_PAGE_BODY_Y + KGUI_PAGE_RAIL_END_PAD)),
+               "a choice stands where a settings row does");
 
 _Static_assert(KGUI_SELFTEST_ROW_MAX <= GUI_MORE_VALUE_MAX,
                "a row of Settings holds all the self-test's can say");
@@ -2890,6 +2901,10 @@ typedef struct {
                                *   step.                                    */
     uint8_t   sheet_n;       /**< Rows in body.                             */
     uint8_t   sheet_sel;     /**< The ring's row.                           */
+    struct GuiChoice const *choice; /**< What the page of choices is about; NULL before the first. */
+    uint8_t   choice_n;      /**< How many items it lists. */
+    uint8_t   choice_sel;    /**< The item the cursor is on. */
+    bool      choice_valued; /**< Its rows have a second line. */
     uint32_t  sheet_reads;   /**< The rows that are only read, a bit each: the cursor steps over them. */
     uint32_t  sheet_value_ms; /**< When a finger dragging a value row last
                                *   moved the level, khal_time_ms(). The
@@ -3278,6 +3293,32 @@ typedef struct {
 #endif
 } Gui;
 
+/**
+ * @brief What a page of choices is about: one setting, all the values it can
+ *        have and which one is on.
+ *
+ * A setting that is chosen from a list writes one of these and opens it with
+ * gui_choice_open(). The page asks for the words of the rows that show and
+ * keeps none.
+ */
+typedef struct GuiChoice {
+    GuiListPage back;     /**< The page it goes back to, and the row there that opens it. */
+    const char *title;    /**< The page's title. */
+    const void *glyph;    /**< What rides in every row's disc. */
+    uint8_t     open_at;  /**< The item it opens at when none is chosen. */
+    bool        live;     /**< The values follow the clock: they are read again every minute. */
+    /** How many items there are, below KGUI_CHOICE_NONE. */
+    uint8_t (*count)(Gui const * const me);
+    /** The one that is on, or KGUI_CHOICE_NONE. */
+    uint8_t (*chosen)(Gui const * const me);
+    /** An item's name. */
+    const char *(*name)(Gui const * const me, uint8_t item);
+    /** The line under an item's name; false when there is none to show now. NULL for a list of names. */
+    bool (*value)(Gui const * const me, uint8_t item, char *out, size_t cap);
+    /** Makes an item the one that is on; false when it could not. */
+    bool (*pick)(Gui * const me, uint8_t item);
+} GuiChoice;
+
 #if CONFIG_KODEOS_WIFI
 _Static_assert(sizeof(((Gui *)NULL)->kbd_ssid) == sizeof(((WifiJoinEvt *)NULL)->ssid),
                "the keypad's copy of a name is as long as the join request's");
@@ -3373,6 +3414,14 @@ static void gui_sheet_rest_take(Gui const * const me);
 static void gui_sheet_page_dress(Gui * const me);
 static void gui_sheet_pin_first(Gui * const me);
 static void gui_rail_follow(Gui * const me);
+static void gui_choice_follow(Gui * const me, bool again);
+static void gui_choice_go(Gui * const me, uint8_t item, bool walk);
+static void gui_choice_fill(Gui * const me);
+static void gui_choice_pick(Gui * const me, uint16_t tag);
+static void gui_choice_step(Gui * const me, int8_t dir);
+static void gui_choice_tick(Gui * const me);
+static const char *gui_choice_title(Gui const * const me);
+static const GuiListPage *gui_choice_back(Gui const * const me);
 static lv_obj_t *gui_page_row(Gui * const me, uint16_t tag, const char *name, const char *value,
                               const void *glyph, kgui_pagerow_kind_t kind, bool on);
 static lv_obj_t *gui_page_action(Gui * const me, uint16_t tag, const char *words,
@@ -3416,7 +3465,7 @@ static void gui_time_words(struct tm const *t, kgui_clock_field_t field, char *o
 static void gui_time_set(Gui * const me, int64_t when);
 static bool gui_time_auto_send(bool set, bool on);
 static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const a);
-static bool gui_time_zone_step(Gui * const me, int8_t step);
+static void gui_zone_open(Gui * const me);
 static uint32_t gui_time_minute(Gui const * const me);
 #if CONFIG_KODEOS_BLE
 static const char *gui_ble_name_shown(Gui const * const me);
@@ -8890,7 +8939,9 @@ static uint32_t gui_list_wait(Gui const * const me, uint32_t next)
  * The body scrolls with LV_SCROLL_SNAP_NONE, which is what gives it both its
  * ends, and lands with this: the row whose top is nearest the page's top, on
  * the grid gui_scroll_top_of() describes. A sheet's cursor is the ring and
- * the pad moves it, so where the page comes to rest chooses nothing.
+ * the pad moves it, so where the page comes to rest chooses nothing. On a
+ * page of choices the ring goes with the list when the finger took it off the
+ * glass (kgui_choice_cursor()).
  *
  * @param me The AO.
  */
@@ -8912,11 +8963,19 @@ static void gui_sheet_land(Gui * const me)
         return;   /* a page that fits: the only scroll end is an elastic tug */
     }
 
-    uint8_t const anchor = gui_row_at_top(me->sheet_body, me->sheet_rows,
-                                          me->sheet_n);
-    int32_t const to     = gui_scroll_top_of(me->sheet_body, me->sheet_rows,
-                                             me->sheet_n, anchor);
+    int32_t to;
 
+    if ( GUI_SHEET_CHOICE == me->sheet )
+    {
+        to = kgui_choice_rest(me->choice_n, lv_obj_get_scroll_y(me->sheet_body));
+        me->choice_sel = kgui_choice_cursor(me->choice_n, to, me->choice_sel);
+        gui_choice_follow(me, false);
+    }
+    else
+    {
+        to = gui_scroll_top_of(me->sheet_body, me->sheet_rows, me->sheet_n,
+                               gui_row_at_top(me->sheet_body, me->sheet_rows, me->sheet_n));
+    }
     if ( lv_obj_get_scroll_y(me->sheet_body) != to )
     {
         /* The travel announces its own end, and that end is not a new
@@ -16101,6 +16160,7 @@ static bool gui_test_sheet_given_back(GuiSheet kind)
         case GUI_SHEET_ABOUT:
         case GUI_SHEET_TIME:
         case GUI_SHEET_AUTOLOCK:
+        case GUI_SHEET_CHOICE:
         case GUI_SHEET_WIFI:
         case GUI_SHEET_BLE:
         case GUI_SHEET_TEST:
@@ -20918,6 +20978,7 @@ static void gui_page_title_show(Gui * const me)
         case GUI_SHEET_TIME:  { title = "Time";      break; }
         case GUI_SHEET_ABOUT: { title = "About";     break; }
         case GUI_SHEET_TEST:  { title = "Self-test"; break; }
+        case GUI_SHEET_CHOICE: { title = gui_choice_title(me); break; }
         default:              { break; }
     }
     if ( (NULL != title) && (NULL == me->page_title) )
@@ -21350,12 +21411,43 @@ static void gui_sheet_page_dress(Gui * const me)
 #define GUI_SEL_CHECKED  ((lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_CHECKED)
 
 /**
+ * @brief How much of a page's row shows, by where it stands.
+ *
+ * @param cy The row's middle, in pixels from the glass's top.
+ * @return Its opacity: all of it in the clear, less towards the edges.
+ */
+static lv_opa_t gui_rail_opa(int32_t cy)
+{
+    int32_t o = (int32_t)LV_OPA_COVER;
+
+    if ( KGUI_PAGE_RAIL_FADE_TOP_Y > cy )
+    {
+        /* cppcheck-suppress misra-c2012-2.2 ; the fade starts at KGUI_PAGE_RAIL_FADE_TOP_Y, the glass's top edge: 0 today */
+        o = (int32_t)LV_OPA_COVER - (((KGUI_PAGE_RAIL_FADE_TOP_Y - cy) * (int32_t)LV_OPA_COVER) / KGUI_PAGE_RAIL_FADE_TOP_L);
+    }
+    else if ( KGUI_PAGE_RAIL_FADE_BOT_Y < cy )
+    {
+        o = (int32_t)LV_OPA_COVER - (((cy - KGUI_PAGE_RAIL_FADE_BOT_Y) * (int32_t)LV_OPA_COVER) / KGUI_PAGE_RAIL_FADE_BOT_L);
+    }
+    else
+    {
+        /* In the clear: fully there. */
+    }
+    if ( 0 > o )
+    {
+        o = 0;
+    }
+    return (lv_opa_t)o;
+}
+
+/**
  * @brief Fade the page's rows near the clip's edges.
  *
  * The rows stand in a flat list, one x for all of them; a row's opacity falls
  * off over KGUI_PAGE_RAIL_FADE_TOP_L above y KGUI_PAGE_RAIL_FADE_TOP_Y and
  * KGUI_PAGE_RAIL_FADE_BOT_L below KGUI_PAGE_RAIL_FADE_BOT_Y. Drawn, not laid
- * out again.
+ * out again. The page of choices has few row objects for a long list, and
+ * follows on its own (gui_choice_follow()).
  *
  * @param me The AO.
  */
@@ -21367,13 +21459,16 @@ static void gui_rail_follow(Gui * const me)
     {
         return;
     }
+    if ( GUI_SHEET_CHOICE == me->sheet )
+    {
+        gui_choice_follow(me, false);
+        return;
+    }
     lv_obj_get_coords(me->sheet_body, &ba);
     for ( uint8_t i = 0U; i < me->sheet_n; ++i )
     {
         lv_area_t ra;
         int32_t   cy;
-        int32_t   o = (int32_t)LV_OPA_COVER;
-        lv_opa_t  opa;
 
         if ( (NULL == me->sheet_rows[i])
             || (lv_obj_get_height(me->sheet_rows[i]) != KGUI_PAGE_RAIL_ROW_H) )
@@ -21382,25 +21477,335 @@ static void gui_rail_follow(Gui * const me)
         }
         lv_obj_get_coords(me->sheet_rows[i], &ra);
         cy = (ra.y1 - ba.y1) + lv_obj_get_y(me->sheet_body) + (KGUI_PAGE_RAIL_ROW_H / 2);
-        if ( KGUI_PAGE_RAIL_FADE_TOP_Y > cy )
+        lv_obj_set_style_opa(me->sheet_rows[i], gui_rail_opa(cy), LV_PART_MAIN);
+    }
+}
+
+/* ---- The page of choices -------------------------------------------------------
+ * A setting with a list of values opens one: the values a row each, the one
+ * that is on with its disc blue and a tick, opened on it, and gone back from
+ * when one is picked. The setting says what it is about with a GuiChoice and
+ * the page does the rest. However long the list, the page has
+ * KGUI_CHOICE_POOL rows at most: a row that leaves the glass shows the item
+ * that comes in on the other side (kgui_choice.h). */
+
+/**
+ * @brief Open a page of choices.
+ *
+ * Posted like any page (gui_sheet_open_kind()), over the page @p what goes
+ * back to. The cursor starts on the item that is on.
+ *
+ * @param me   The AO.
+ * @param what What it is about; kept, so it outlives the page.
+ */
+static void gui_choice_open(Gui * const me, GuiChoice const * const what)
+{
+    uint8_t at = what->chosen(me);
+
+    if ( KGUI_CHOICE_NONE == at )
+    {
+        at = what->open_at;
+    }
+    me->choice     = what;
+    me->choice_sel = at;
+    gui_sheet_open_kind(me, GUI_SHEET_CHOICE);
+}
+
+/**
+ * @brief The title of the page of choices.
+ *
+ * @param me The AO.
+ * @return Its setting's; NULL before any was opened.
+ */
+static const char *gui_choice_title(Gui const * const me)
+{
+    const char *title = NULL;
+
+    if ( NULL != me->choice )
+    {
+        title = me->choice->title;
+    }
+    return title;
+}
+
+/**
+ * @brief The page the page of choices goes back to.
+ *
+ * @param me The AO.
+ * @return Its setting's; NULL before any was opened.
+ */
+static const GuiListPage *gui_choice_back(Gui const * const me)
+{
+    const GuiListPage *back = NULL;
+
+    if ( NULL != me->choice )
+    {
+        back = &me->choice->back;
+    }
+    return back;
+}
+
+/**
+ * @brief Read the line under an item's name.
+ *
+ * @param me   The AO, its page of choices up.
+ * @param item The item.
+ * @param out  Receives the words; empty when there are none.
+ * @param cap  Its size.
+ * @return true when there are.
+ */
+static bool gui_choice_value(Gui const * const me, uint8_t item, char *out, size_t cap)
+{
+    out[0] = '\0';
+    return (NULL != me->choice->value) && me->choice->value(me, item, out, cap);
+}
+
+/**
+ * @brief Put the cursor's ring on a row of the page, or take it off.
+ *
+ * @param row The row.
+ * @param on  The cursor is on the item it shows.
+ */
+static void gui_choice_ring(lv_obj_t *row, bool on)
+{
+    lv_obj_t * const slot = lv_obj_find_by_name(row, "slot");
+
+    if ( lv_obj_has_state(row, LV_STATE_CHECKED) != on )
+    {
+        lv_obj_set_state(row, LV_STATE_CHECKED, on);
+        if ( NULL != slot )
         {
-            /* cppcheck-suppress misra-c2012-2.2 ; the fade starts at KGUI_PAGE_RAIL_FADE_TOP_Y, the glass's top edge: 0 today */
-            o = (int32_t)LV_OPA_COVER - (((KGUI_PAGE_RAIL_FADE_TOP_Y - cy) * (int32_t)LV_OPA_COVER) / KGUI_PAGE_RAIL_FADE_TOP_L);
+            lv_obj_set_state(slot, LV_STATE_CHECKED, on);
         }
-        else if ( KGUI_PAGE_RAIL_FADE_BOT_Y < cy )
+    }
+}
+
+/**
+ * @brief Bring the page's rows to where the list stands.
+ *
+ * Called on every scroll. A row whose item left the glass is moved and written
+ * for the one that came in; the others only fade. Nothing is made and nothing
+ * deleted.
+ *
+ * @param me    The AO, its page of choices up.
+ * @param again true to write every row again: a value or the one chosen
+ *              changed.
+ */
+static void gui_choice_follow(Gui * const me, bool again)
+{
+    int32_t const scroll = lv_obj_get_scroll_y(me->sheet_body);
+    uint8_t       chosen = KGUI_CHOICE_NONE;
+
+    if ( (NULL == me->choice) || (0U == me->sheet_n) )
+    {
+        return;
+    }
+    chosen = me->choice->chosen(me);
+    for ( uint8_t i = 0U; me->sheet_n > i; ++i )
+    {
+        lv_obj_t * const row  = me->sheet_rows[i];
+        uint8_t const    item = kgui_choice_item_at(me->choice_n, scroll, i);
+        uint16_t const   tag  = (uint16_t)((uint16_t)GUI_TAG_CHOICE + (uint16_t)item);
+
+        if ( KGUI_CHOICE_NONE == item )
         {
-            o = (int32_t)LV_OPA_COVER - (((cy - KGUI_PAGE_RAIL_FADE_BOT_Y) * (int32_t)LV_OPA_COVER) / KGUI_PAGE_RAIL_FADE_BOT_L);
+            continue;
         }
-        else
+        if ( again || (me->sheet_tag[i] != tag) )
         {
-            /* In the clear: fully there. */
+            lv_obj_t * const name = lv_obj_find_by_name(row, "name");
+
+            me->sheet_tag[i] = tag;
+            lv_obj_set_y(row, (int32_t)item * KGUI_CHOICE_PITCH_PX);
+            if ( NULL != name )
+            {
+                lv_label_set_text(name, me->choice->name(me, item));
+            }
+            if ( me->choice_valued )
+            {
+                char value[GUI_CHOICE_VALUE_MAX];
+
+                (void)gui_choice_value(me, item, value, sizeof(value));
+                gui_sheet_row_sub(me, i, value);
+            }
+            kgui_pagerow_set(row, KGUI_PAGEROW_PICK, item == chosen);
         }
-        if ( 0 > o )
+        if ( item == me->choice_sel )
         {
-            o = 0;
+            me->sheet_sel = i;
         }
-        opa = (lv_opa_t)o;
-        lv_obj_set_style_opa(me->sheet_rows[i], opa, LV_PART_MAIN);
+        gui_choice_ring(row, item == me->choice_sel);
+        lv_obj_set_style_opa(row, gui_rail_opa(kgui_choice_y(scroll, item)
+                                               + (KGUI_CHOICE_ROW_PX / 2)), LV_PART_MAIN);
+    }
+}
+
+/**
+ * @brief Move the cursor to an item and the list with it.
+ *
+ * @param me   The AO, its page of choices up.
+ * @param item The item.
+ * @param walk true to scroll there; false to stand there at once.
+ */
+static void gui_choice_go(Gui * const me, uint8_t item, bool walk)
+{
+    int32_t const to  = kgui_choice_scroll_of(me->choice_n, item);
+    lv_anim_enable_t how = LV_ANIM_OFF;
+
+    if ( walk )
+    {
+        how = LV_ANIM_ON;
+    }
+    me->choice_sel = item;
+    lv_obj_update_layout(me->sheet_body);
+    if ( lv_obj_get_scroll_y(me->sheet_body) != to )
+    {
+        /* Ours, and already on a whole row: nothing lands it. */
+        me->sheet_placed = true;
+        lv_obj_scroll_to_y(me->sheet_body, to, how);
+    }
+    gui_choice_follow(me, false);
+}
+
+/**
+ * @brief Step the cursor to the item above or the one under, round at the
+ *        ends.
+ *
+ * @param me  The AO, its page of choices up.
+ * @param dir -1 up, 1 down.
+ */
+static void gui_choice_step(Gui * const me, int8_t dir)
+{
+    uint8_t const to = kgui_choice_step(me->choice_n, me->choice_sel, dir);
+
+    if ( to != me->choice_sel )
+    {
+        (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
+        gui_choice_go(me, to, true);
+    }
+}
+
+/**
+ * @brief Build the page of choices: its few rows, and the room of the whole
+ *        list for them to move in.
+ *
+ * @param me The AO.
+ */
+static void gui_choice_fill(Gui * const me)
+{
+    char      value[GUI_CHOICE_VALUE_MAX];
+    char     *sub  = NULL;
+    lv_obj_t *room = NULL;
+
+    if ( NULL == me->choice )
+    {
+        return;
+    }
+    gui_sheet_header(me, NULL, KUI_COLOR_TEXT, me->choice->title, "");
+    me->time_shown    = gui_time_minute(me);
+    me->choice_n      = me->choice->count(me);
+    me->choice_valued = gui_choice_value(me, 0U, value, sizeof(value));
+    if ( me->choice_n <= me->choice_sel )
+    {
+        me->choice_sel = 0U;
+    }
+    if ( me->choice_valued )
+    {
+        sub = value;
+    }
+    room = lv_obj_create(me->sheet_body);
+    if ( NULL != room )
+    {
+        lv_obj_remove_style_all(room);
+        lv_obj_set_size(room, 1, kgui_choice_height(me->choice_n));
+        lv_obj_set_clickable(room, false);
+        lv_obj_set_scrollable(room, false);
+    }
+    for ( uint8_t i = 0U; kgui_choice_rows(me->choice_n) > i; ++i )
+    {
+        /* Item i is row i's while the list stands at its start: the row is
+         * told so by its first gui_choice_follow(). */
+        lv_obj_t * const row = gui_page_row(me, 0U, "", sub, me->choice->glyph,
+                                            KGUI_PAGEROW_PICK, false);
+
+        if ( NULL != row )
+        {
+            lv_obj_set_ignore_layout(row, true);
+            lv_obj_set_x(row, 0);
+        }
+    }
+    gui_choice_follow(me, true);
+}
+
+/**
+ * @brief Read again what the page of choices shows, where it stands.
+ *
+ * For a value or the one chosen changing under it.
+ *
+ * @param me The AO, its page of choices up.
+ */
+static void gui_choice_refresh(Gui * const me)
+{
+    char value[GUI_CHOICE_VALUE_MAX];
+
+    if ( NULL == me->choice )
+    {
+        return;
+    }
+    if ( gui_choice_value(me, 0U, value, sizeof(value)) != me->choice_valued )
+    {
+        /* The rows gain or lose their second line: they are other rows. */
+        gui_sheet_refill(me);
+    }
+    else
+    {
+        gui_choice_follow(me, true);
+    }
+}
+
+/**
+ * @brief Keep the values of a page of choices with the clock.
+ *
+ * @param me The AO, its page of choices up.
+ */
+static void gui_choice_tick(Gui * const me)
+{
+    if ( (NULL != me->choice) && me->choice->live )
+    {
+        uint32_t const minute = gui_time_minute(me);
+
+        if ( me->time_shown != minute )
+        {
+            me->time_shown = minute;
+            gui_choice_refresh(me);
+        }
+    }
+}
+
+/**
+ * @brief Take the item a row shows, and go back.
+ *
+ * @param me  The AO, its page of choices up.
+ * @param tag The row's tag.
+ */
+static void gui_choice_pick(Gui * const me, uint16_t tag)
+{
+    uint16_t const item = (uint16_t)(tag - (uint16_t)GUI_TAG_CHOICE);
+
+    if ( (NULL == me->choice) || ((uint16_t)GUI_TAG_CHOICE > tag)
+         || ((uint16_t)me->choice_n <= item) )
+    {
+        return;
+    }
+    if ( me->choice->pick(me, (uint8_t)item) )
+    {
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        gui_sheet_close(me);
+    }
+    else
+    {
+        KLOG_W(TAG, "%s: the choice could not be asked for; nothing changes", me->choice->title);
+        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
     }
 }
 
@@ -22062,6 +22467,14 @@ static bool gui_sheet_mark(Gui * const me, uint8_t want)
     {
         idx = (uint8_t)(me->sheet_n - 1U);
     }
+    if ( GUI_SHEET_CHOICE == me->sheet )
+    {
+        /* A row shows one item now and another one later: the cursor is on
+         * the item. */
+        me->choice_sel = (uint8_t)(me->sheet_tag[idx] - (uint16_t)GUI_TAG_CHOICE);
+        gui_choice_follow(me, false);
+        return true;
+    }
     /* A reading is not a place for the cursor: it lands on the row below. */
     idx = gui_sheet_stand(me, idx, 1);
     for ( uint8_t i = 0U; i < me->sheet_n; ++i )
@@ -22160,6 +22573,11 @@ static void gui_sheet_ring_at(Gui * const me, uint8_t slot)
 
     if ( (NULL == me->sheet_body) || (0U == me->sheet_n) )
     {
+        return;
+    }
+    if ( GUI_SHEET_CHOICE == me->sheet )
+    {
+        gui_choice_go(me, me->choice_sel, false);
         return;
     }
     if ( s_sheet_rest.paged && gui_sheet_pins(me->sheet) )
@@ -22895,6 +23313,10 @@ static void gui_sheet_fill(Gui * const me)
             gui_test_fill(me);
             break;
         }
+        case GUI_SHEET_CHOICE: {
+            gui_choice_fill(me);
+            break;
+        }
         case GUI_SHEET_AUTOLOCK: {
             gui_lock_fill(me);
             break;
@@ -23052,7 +23474,17 @@ static void gui_sheet_fill_again(Gui * const me)
     /* The same list, new words: it stays where it stood. Selecting here took
      * it to the focus line again, an animation on every toggle and on every
      * scan's answer. */
-    if ( gui_sheet_mark(me, want) && (NULL != me->sheet_body) )
+    if ( (GUI_SHEET_CHOICE == me->sheet) && (NULL != me->sheet_body) )
+    {
+        /* The cursor is on an item, not on a row: the list stands where it
+         * stood and the rows show what is there. */
+        lv_obj_update_layout(me->sheet_body);
+        me->sheet_placed = true;
+        lv_obj_scroll_to_y(me->sheet_body, kgui_choice_rest(me->choice_n, y), LV_ANIM_OFF);
+        me->sheet_placed = false;
+        gui_choice_follow(me, false);
+    }
+    else if ( gui_sheet_mark(me, want) && (NULL != me->sheet_body) )
     {
         lv_obj_update_layout(me->sheet_body);
 #if CONFIG_KODEOS_WIFI
@@ -23270,6 +23702,15 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
         }
         case GUI_SHEET_TIME: {
             gui_time_act(me, tag, step);
+            break;
+        }
+        case GUI_SHEET_CHOICE: {
+            /* An item is picked on the top button or a tap; left and right
+             * have nothing to step. */
+            if ( 0 == step )
+            {
+                gui_choice_pick(me, tag);
+            }
             break;
         }
         case GUI_SHEET_AUTOLOCK: {
@@ -28194,8 +28635,9 @@ static void gui_time_fill(Gui * const me)
         gui_screen_row(me, (uint16_t)GUI_TAG_TIME_AUTO, "Automatic", how,
                        me->time_auto, true, &kui_glyph_wifi_30);
     }
-    gui_screen_row(me, (uint16_t)GUI_TAG_TIME_ZONE, "Time zone",
-                   kgui_clock_zone_label(me->zone), false, false, &kui_glyph_clock_30);
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_TIME_ZONE, "Time zone",
+                       kgui_clock_zone_label(me->zone), &kui_glyph_watch_30,
+                       KGUI_PAGEROW_OPEN, false);
     gui_time_now(me, &t);
     for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
     {
@@ -28367,7 +28809,7 @@ static void gui_time_follow(Gui * const me)
  * @brief Step one row of the Time page and set the clock with it.
  *
  * The switch is AO_Net's to change, and the page fills again on its answer
- * (gui_time_auto_answer()); the zone is AO_Boot's (gui_time_zone_step());
+ * (gui_time_auto_answer()); the zone opens its list (gui_zone_open());
  * every other row steps its part of the local time where it stands
  * (kgui_clock_step_to()) and sets the clock to it, asking AO_Net first to
  * stop setting it while `time_auto` is on. Like the Screen rows, a press
@@ -28400,13 +28842,11 @@ static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
     }
     if ( (uint16_t)GUI_TAG_TIME_ZONE == tag )
     {
-        if ( gui_time_zone_step(me, step) )
+        /* A door: left and right have nothing to step. */
+        if ( 0 == step )
         {
             (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
-        }
-        else
-        {
-            (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+            gui_zone_open(me);
         }
         return;
     }
@@ -28466,19 +28906,85 @@ static void gui_time_set(Gui * const me, int64_t when)
 }
 
 /**
- * @brief Step the Time zone row: ask AO_Boot for the next zone of the table.
+ * @brief How many zones the Time zone list offers.
  *
- * The answer repaints the row (gui_zone_take()). What the clock reads across
- * the change is AO_Boot's: a time a person set keeps its hour, a time
- * server's keeps its second and the hour moves.
+ * @param me The AO.
+ * @return Every one the clock knows.
+ */
+static uint8_t gui_zone_count(Gui const * const me)
+{
+    (void)me;
+    return (uint8_t)KGUI_CLOCK_ZONES;
+}
+
+/**
+ * @brief The zone somebody chose, as the Time zone list numbers it.
+ *
+ * @param me The AO.
+ * @return Its place, west to east; KGUI_CHOICE_NONE when nobody chose one, or
+ *         it is none of the list's.
+ */
+static uint8_t gui_zone_chosen(Gui const * const me)
+{
+    uint8_t at = kgui_clock_zone_find(me->zone);
+
+    if ( (!me->zone_stored) || ((uint8_t)KGUI_CLOCK_ZONES <= at) )
+    {
+        at = KGUI_CHOICE_NONE;
+    }
+    return at;
+}
+
+/**
+ * @brief The cities of one row of the Time zone list.
  *
  * @param me   The AO.
- * @param step Left is to the west; a tap and right are to the east.
+ * @param item The row's place.
+ * @return Its words.
+ */
+static const char *gui_zone_name(Gui const * const me, uint8_t item)
+{
+    (void)me;
+    return kgui_clock_zone_label(kgui_clock_zone_tz(item));
+}
+
+/**
+ * @brief Run the clock in the zone picked in the Time zone list.
+ *
+ * The answer repaints what shows the zone (gui_zone_take()). What the clock
+ * reads across the change is AO_Boot's: a time a person set keeps its hour, a
+ * time server's keeps its second and the hour moves.
+ *
+ * @param me   The AO.
+ * @param item The row's place.
  * @return false when AO_Boot could not be asked: nothing changes.
  */
-static bool gui_time_zone_step(Gui * const me, int8_t step)
+static bool gui_zone_pick(Gui * const me, uint8_t item)
 {
-    return gui_zone_ask(me, kgui_clock_zone_tz(kgui_clock_zone_step(me->zone, step)));
+    return gui_zone_ask(me, kgui_clock_zone_tz(item));
+}
+
+/** @brief The Time zone list, opened by the Time page's row. */
+static const GuiChoice s_zone_choice = {
+    .back    = { GUI_SHEET_CHOICE, GUI_SHEET_TIME, (uint16_t)GUI_TAG_TIME_ZONE, "Time" },
+    .title   = "Time zone",
+    .glyph   = &kui_glyph_watch_30,
+    .open_at = GUI_ZONE_OPEN_AT,
+    .count   = &gui_zone_count,
+    .chosen  = &gui_zone_chosen,
+    .name    = &gui_zone_name,
+    .value   = NULL,
+    .pick    = &gui_zone_pick,
+};
+
+/**
+ * @brief Open the Time zone list.
+ *
+ * @param me The AO.
+ */
+static void gui_zone_open(Gui * const me)
+{
+    gui_choice_open(me, &s_zone_choice);
 }
 
 /**
@@ -28814,7 +29320,8 @@ static void gui_about_act(Gui * const me, uint16_t tag)
  *     channel waits: it only compares two integers, and writes the line when
  *     the seconds changed.
  *   - Time, every tick, for the clock moving under the page: it compares two
- *     minutes, and rewrites the hour and the minute when they differ.
+ *     minutes, and rewrites the hour and the minute when they differ. A page
+ *     of choices whose values are clocks does the same.
  *
  * @param me The AO.
  */
@@ -28873,6 +29380,10 @@ static void gui_sheet_tick(Gui * const me)
              * Time row); the face follows it on its tick the same way.
              * Nothing is asked of anyone. */
             gui_time_follow(me);
+            break;
+        }
+        case GUI_SHEET_CHOICE: {
+            gui_choice_tick(me);
             break;
         }
         default: {
@@ -29197,6 +29708,11 @@ static const GuiListPage *gui_sheet_list_page(Gui const * const me,
     {
         return found;
     }
+    /* A page of choices goes back to the page of the setting it is about. */
+    if ( GUI_SHEET_CHOICE == kind )
+    {
+        return gui_choice_back(me);
+    }
 
     for ( size_t i = 0U;
          ((sizeof(s_list_pages) / sizeof(s_list_pages[0])) > i)
@@ -29232,7 +29748,8 @@ static uint8_t gui_sheet_first_row(Gui const * const me)
     }
     else
     {
-        /* The first row. */
+        /* The first row; the page of choices keeps its cursor on an item
+         * (gui_choice_open()). */
     }
     return row;
 }
@@ -29608,7 +30125,15 @@ static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed)
                 /* No answer on the glass. */
             }
         }
-        else if ( s_sheet_rest.paged && (me->sheet_sel < me->sheet_n)
+        else if ( (GUI_SHEET_CHOICE == me->sheet)
+                  && !kgui_choice_whole(lv_obj_get_scroll_y(me->sheet_body), me->choice_sel) )
+        {
+            /* The finger took the list away from the cursor: the press brings
+             * it back to it, and chooses nothing nobody sees. */
+            gui_choice_go(me, me->choice_sel, true);
+        }
+        else if ( (GUI_SHEET_CHOICE != me->sheet) && s_sheet_rest.paged
+                  && (me->sheet_sel < me->sheet_n)
                   && (0 != gui_sheet_row_side(me, me->sheet_sel)) )
         {
             /* A finger or a reading took the ringed row off the glass: the
@@ -29666,6 +30191,17 @@ static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed)
                 (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
             }
         }
+        return;
+    }
+    if ( (GUI_SHEET_CHOICE == me->sheet) && ((KDRV_BTN_UP == b) || (KDRV_BTN_DOWN == b)) )
+    {
+        int8_t dir = 1;
+
+        if ( KDRV_BTN_UP == b )
+        {
+            dir = -1;
+        }
+        gui_choice_step(me, dir);
         return;
     }
     if ( s_sheet_rest.paged

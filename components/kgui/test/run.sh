@@ -139,3 +139,5 @@ run_suite kgui_shelf -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
 # Where a list stands.
 run_suite kgui_motion -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
     -I"$sdk/kui/drag/include" test_kgui_motion.c ../kgui_motion.c -lm
+# Which rows of a page of choices are on the glass, and where it rests.
+run_suite kgui_choice test_kgui_choice.c ../kgui_choice.c
