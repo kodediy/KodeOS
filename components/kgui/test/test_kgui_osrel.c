@@ -265,6 +265,15 @@ void test_row_what_the_top_button_does(void)
     TEST_ASSERT_FALSE(kgui_osrel_row_asks(KGUI_OSREL_ROW_CHECKING));
     TEST_ASSERT_FALSE(kgui_osrel_row_asks(KGUI_OSREL_ROW_OFFLINE));
     TEST_ASSERT_FALSE(kgui_osrel_row_asks(KGUI_OSREL_ROW_NONE));
+
+    TEST_ASSERT_TRUE(kgui_osrel_row_opens(KGUI_OSREL_ROW_CARD));
+    TEST_ASSERT_TRUE(kgui_osrel_row_opens(KGUI_OSREL_ROW_AVAILABLE));
+    TEST_ASSERT_TRUE(kgui_osrel_row_opens(KGUI_OSREL_ROW_CHARGE));
+    TEST_ASSERT_TRUE(kgui_osrel_row_opens(KGUI_OSREL_ROW_OFFLINE));
+    TEST_ASSERT_FALSE(kgui_osrel_row_opens(KGUI_OSREL_ROW_CURRENT));
+    TEST_ASSERT_FALSE(kgui_osrel_row_opens(KGUI_OSREL_ROW_CHECKING));
+    TEST_ASSERT_FALSE(kgui_osrel_row_opens(KGUI_OSREL_ROW_FAILED));
+    TEST_ASSERT_FALSE(kgui_osrel_row_opens(KGUI_OSREL_ROW_NONE));
 }
 
 void test_row_words(void)
@@ -274,19 +283,19 @@ void test_row_words(void)
     kgui_osrel_row_text(KGUI_OSREL_ROW_NONE, NULL, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("No update on the card", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CARD, "0.1.2", text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("Update on the card", text);
+    TEST_ASSERT_EQUAL_STRING("On the card", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "0.1.2", text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("kodeOS 0.1.2 available", text);
+    TEST_ASSERT_EQUAL_STRING("0.1.2 available", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CHARGE, "0.1.2", text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("Charge to install kodeOS 0.1.2", text);
+    TEST_ASSERT_EQUAL_STRING("Charge to install", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CURRENT, "0.1.2", text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("kodeOS is up to date", text);
+    TEST_ASSERT_EQUAL_STRING("Up to date", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_CHECKING, NULL, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("Checking...", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_OFFLINE, NULL, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("Join Wi-Fi to check", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_FAILED, NULL, text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("Could not check", text);
+    TEST_ASSERT_EQUAL_STRING("Couldn't check. Retry", text);
 }
 
 void test_row_words_fit_the_longest_version_and_a_short_buffer(void)
@@ -294,12 +303,12 @@ void test_row_words_fit_the_longest_version_and_a_short_buffer(void)
     char text[KGUI_OSREL_TEXT_MAX];
     char small[8];
 
-    kgui_osrel_row_text(KGUI_OSREL_ROW_CHARGE, "1234.1234.1234", text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("Charge to install kodeOS 1234.1234.1234", text);
+    kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "1234.1234.1234", text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING("1234.1234.1234 available", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, NULL, text, sizeof(text));
-    TEST_ASSERT_EQUAL_STRING("kodeOS  available", text);
+    TEST_ASSERT_EQUAL_STRING(" available", text);
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "0.1.2", small, sizeof(small));
-    TEST_ASSERT_EQUAL_STRING("kodeOS ", small);
+    TEST_ASSERT_EQUAL_STRING("0.1.2 a", small);
     /* Nowhere to write is nothing written. */
     kgui_osrel_row_text(KGUI_OSREL_ROW_AVAILABLE, "0.1.2", NULL, 0U);
 }

@@ -71,6 +71,8 @@ void test_a_button_alone_grows_with_its_word(void)
 {
     TEST_ASSERT_EQUAL_INT32(KGUI_CARD_BTN_W, kgui_card_button_w(0));
     TEST_ASSERT_EQUAL_INT32(KGUI_CARD_BTN_W, kgui_card_button_w(kgui_text_px(&kui_font_display_40, "OK")));
+    TEST_ASSERT_EQUAL_INT32(kgui_text_px(&kui_font_display_40, "Restart") + KGUI_CARD_BTN_PAD,
+                            kgui_card_button_w(kgui_text_px(&kui_font_display_40, "Restart")));
     TEST_ASSERT_EQUAL_INT32(200 + KGUI_CARD_BTN_PAD, kgui_card_button_w(200));
     TEST_ASSERT_EQUAL_INT32(KGUI_CARD_BTN_MAX_W, kgui_card_button_w(1000));
 }

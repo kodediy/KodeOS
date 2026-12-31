@@ -157,6 +157,14 @@ kgui_osrel_row_t kgui_osrel_row(const kgui_osrel_view_t *view);
 bool kgui_osrel_row_installs(kgui_osrel_row_t row);
 
 /**
+ * @brief Whether the top button on the row opens something.
+ * @param row The row's state.
+ * @return true when it opens the update's card, or the Wi-Fi page for a row
+ *         with no network to ask with.
+ */
+bool kgui_osrel_row_opens(kgui_osrel_row_t row);
+
+/**
  * @brief Whether the top button on the row asks the service again.
  * @param row The row's state.
  * @return true when the row shows an answer or a failure, and none is on its way.
@@ -166,7 +174,7 @@ bool kgui_osrel_row_asks(kgui_osrel_row_t row);
 /**
  * @brief Write the row's words.
  * @param row     The row's state.
- * @param version The newer version, for the two states that name it; NULL reads as "".
+ * @param version The newer version, for KGUI_OSREL_ROW_AVAILABLE, which names it; NULL reads as "".
  * @param out     Receives the words and a terminator.
  * @param size    Bytes @p out holds; KGUI_OSREL_TEXT_MAX fits every state.
  */

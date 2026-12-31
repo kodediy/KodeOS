@@ -18,7 +18,12 @@
 #include "kgui_group.h"
 #include "kgui_hint.h"
 #include "kgui_motion.h"
+#include "kgui_osrel.h"
+#include "kgui_selftest.h"
 #include "kgui_text_px.h"
+
+#define ROW_READ_W 276   /**< A settings row's words with nothing at its right (KGUI_PAGEROW_READ_END). */
+#define ROW_OPEN_W 236   /**< ...and before an arrow (KGUI_PAGEROW_TEXT_END). */
 
 void setUp(void)
 {
@@ -136,6 +141,38 @@ void test_the_power_off_refusal_fits_a_hint(void)
                                     kgui_text_px(&kui_font_body, "Couldn't turn off"));
 }
 
+/* What About's Update row says fits before its arrow, or before the edge. */
+void test_the_update_row_fits_its_line(void)
+{
+    for ( uint8_t r = (uint8_t)KGUI_OSREL_ROW_NONE; (uint8_t)KGUI_OSREL_ROW_FAILED >= r; ++r )
+    {
+        char    words[KGUI_OSREL_TEXT_MAX];
+        int32_t room = ROW_READ_W;
+
+        if ( kgui_osrel_row_opens((kgui_osrel_row_t)r) )
+        {
+            room = ROW_OPEN_W;
+        }
+        kgui_osrel_row_text((kgui_osrel_row_t)r, "10.10.10", words, sizeof(words));
+        TEST_ASSERT_LESS_OR_EQUAL_INT32_MESSAGE(room,
+                                                kgui_text_px(&kui_font_body, words), words);
+    }
+}
+
+/* The self-test's notices fit theirs, and its longest verdict a row's name. */
+void test_the_self_test_words_fit(void)
+{
+    kgui_selftest_tally_t const open = { .rows = UINT8_MAX, .failed = 0U, .open = UINT8_MAX };
+    char                        words[KGUI_SELFTEST_VERDICT_MAX];
+
+    kgui_selftest_verdict(&open, words, sizeof(words));
+    TEST_ASSERT_LESS_OR_EQUAL_INT32(KGUI_HINT_WORDS_W,
+                                    kgui_text_px(&kui_font_body, KGUI_SELFTEST_BUSY));
+    TEST_ASSERT_LESS_OR_EQUAL_INT32(KGUI_HINT_WORDS_W,
+                                    kgui_text_px(&kui_font_body, KGUI_SELFTEST_STOPPED));
+    TEST_ASSERT_LESS_OR_EQUAL_INT32(ROW_READ_W, kgui_text_px(&kui_font_title, words));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -146,5 +183,7 @@ int main(void)
     RUN_TEST(test_the_details_line_says_the_same_title);
     RUN_TEST(test_the_ends_of_a_remove_fit_a_hint);
     RUN_TEST(test_the_power_off_refusal_fits_a_hint);
+    RUN_TEST(test_the_update_row_fits_its_line);
+    RUN_TEST(test_the_self_test_words_fit);
     return UNITY_END();
 }
