@@ -21211,8 +21211,8 @@ static lv_obj_t *gui_sheet_row_core(Gui * const me, const char *name,
 
 /* ---- The rail: settings pages in kshell's dress ------------------------------
  * A page is the sheet card with its header taken away: its name centred at the
- * top (kshell's rail title), a body from y 68 to y 458 and rows of a disc, a
- * name and a value, a row every 104 px, the focused row always at y 215. The
+ * top (kshell's rail title), a body from y 68 to y 480 and rows of a disc, a
+ * name and a value, a row every 104 px, the focused row always at y 218. The
  * body is padded so row 0 and the last row can both reach that height. The
  * rows stand at one x, a flat list, and fade near the clip's edges
  * (gui_rail_follow()). The look is kshell's, kshell_rail.c.

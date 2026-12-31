@@ -95,14 +95,14 @@ extern "C" {
 #define KGUI_CC_LEVEL_FULL    100
 /** A rail page's body: the clip's top and its height. A page has no title line: the first row starts at y 68 (this 60 and KGUI_PAGE_RAIL_END_PAD), so its 4 px focus ring clears the glass corner. */
 #define KGUI_PAGE_BODY_Y      60
-#define KGUI_PAGE_BODY_H      398  /**< The body's height: down to y 458. */
+#define KGUI_PAGE_BODY_H      420  /**< The body's height: down to y 480, so four rows fit whole and a page ends on a row's top. */
 /** A rail row's height, and the gap that makes the pitch 104 (kshell's row). */
 #define KGUI_PAGE_RAIL_ROW_H       92
 #define KGUI_PAGE_RAIL_GAP         12   /**< Between two rail rows. */
 /** The room at the top of the Wi-Fi and Bluetooth pages that their pinned switch keeps: one row and its gap. */
 #define KGUI_PAGE_PIN_H            (KGUI_PAGE_RAIL_ROW_H + KGUI_PAGE_RAIL_GAP)
-/** Where the focused row's centre stands on the glass (kshell's rail keeps it fixed). */
-#define KGUI_PAGE_RAIL_FOCUS_Y     215
+/** Where the focused row's centre stands on the glass: the page's second row, so the list rests with every row whole. */
+#define KGUI_PAGE_RAIL_FOCUS_Y     218
 /** The rail's ends: row 0's top under the page's top, and the last row's foot over its foot (kshell's RAIL_TOP 8). */
 #define KGUI_PAGE_RAIL_END_PAD     8
 /** How far under the top of the content a ringed row stands once the ring has walked down to the focus line. */
@@ -112,8 +112,8 @@ extern "C" {
 /** Where a row starts to fade out at the top and at the bottom, by its centre. */
 #define KGUI_PAGE_RAIL_FADE_TOP_Y  0
 #define KGUI_PAGE_RAIL_FADE_TOP_L  50   /**< The fade's length at the top. */
-#define KGUI_PAGE_RAIL_FADE_BOT_Y  502  /**< Where the fade starts at the foot. */
-#define KGUI_PAGE_RAIL_FADE_BOT_L  70   /**< The fade's length at the foot. */
+#define KGUI_PAGE_RAIL_FADE_BOT_Y  426  /**< Where the fade starts at the foot: the middle of the page's fourth row. */
+#define KGUI_PAGE_RAIL_FADE_BOT_L  104  /**< The fade's length at the foot: one row and its gap, so no row stands cut there at rest. */
 /** A bar page row's: its left edge on the glass. */
 #define KGUI_BAR_X            18
 /** A row with no disc stands in a capsule under the cursor: its left edge, its width
