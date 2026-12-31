@@ -32981,9 +32981,9 @@ static void gui_glow_kody(Gui * const me)
  * @brief The light's share of a tick.
  *
  * The edge belongs to a card's progress or wait and to the red arc before the
- * light: over them only the bolt and the figure show. Over the keypad and the
- * control centre only the line does: their controls reach the foot of the
- * glass, and the control centre has the figure in its battery.
+ * light: over them only the bolt and the figure show. Over Apps' lists,
+ * Settings, its control centre and the keypad only the line does: their rows
+ * and controls reach the foot of the glass.
  *
  * @param me The AO.
  */
@@ -32992,7 +32992,7 @@ static void gui_glow_tick(Gui * const me)
     uint32_t const now   = khal_time_ms();
     bool const     place = gui_glow_place(me);
 
-    if ( me->glow_due && ((now - me->glow_ms) >= GUI_GLOW_STALE_MS) )
+    if ( me->glow_due && (GUI_GLOW_STALE_MS <= (now - me->glow_ms)) )
     {
         me->glow_due = false;
     }
@@ -33013,10 +33013,11 @@ static void gui_glow_tick(Gui * const me)
     }
     if ( kgui_glowview_runs() )
     {
-        bool const grid = (kgui_screen_settings == lv_screen_active()) && (GUI_SHEET_NONE == me->sheet);
+        bool const ring = kgui_ring_on_glass(&me->glass);
+        bool const rows = (kgui_screen_settings == lv_screen_active()) || (GUI_SHEET_KEYPAD == me->sheet)
+                          || ((kgui_screen_launcher == lv_screen_active()) && (GUI_SHEET_NONE == me->sheet));
 
-        kgui_glowview_tick(now, (GUI_OFF_IDLE == me->off_mode) && (!kgui_ring_on_glass(&me->glass)),
-                           (!grid) && (GUI_SHEET_KEYPAD != me->sheet));
+        kgui_glowview_tick(now, (GUI_OFF_IDLE == me->off_mode) && (!ring), ring || (!rows));
     }
 }
 
