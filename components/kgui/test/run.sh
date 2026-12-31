@@ -128,6 +128,8 @@ run_suite kgui_clock -Ifont_shim -I"$sdk/kdrv/clocks/include" test_kgui_clock.c 
     kgui_text_px.c $fonts
 # The spaces a typed name loses at both ends.
 run_suite kgui_trim test_kgui_trim.c ../kgui_trim.c
+# An app's name made shorter: the letters of its disc and the cut with dots.
+run_suite kgui_name test_kgui_name.c ../kgui_name.c
 # What the Self-test page says about a run: counts in, words out.
 run_suite kgui_selftest test_kgui_selftest.c ../kgui_selftest.c
 # Kody's line drawing at Rest is pure too.
