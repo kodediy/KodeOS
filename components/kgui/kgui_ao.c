@@ -3642,8 +3642,6 @@ static void gui_sheet_header_glyph(Gui const * const me, const void *glyph,
                                    lv_color_t col);
 static void gui_sheet_header_text(Gui * const me, const char *title,
                                   const char *sub);
-static void gui_sheet_header_mono(Gui * const me, const char *text,
-                                  lv_color_t ink);
 static lv_obj_t *gui_sheet_row(Gui * const me, const char *name,
                                const char *sub, lv_color_t col,
                                const void *glyph, const char *mono);
@@ -4089,8 +4087,6 @@ static void gui_ask_ready(Gui * const me);
 static void gui_ask_tick(Gui * const me);
 static void gui_closing_start(Gui * const me, const char *name);
 static void gui_done_close(Gui * const me);
-static void gui_lines_join(char *out, size_t size, const char *l1, const char *l2,
-                           const char *l3);
 static void gui_frame_begin(Gui * const me);
 static void gui_frame_look(Gui * const me, int8_t row);
 static void gui_failure_fill(Gui * const me);
@@ -21905,39 +21901,6 @@ static void gui_sheet_header_text(Gui * const me, const char *title,
 }
 
 /**
- * @brief Write a letter in the header's disc instead of a glyph.
- *
- * THE DISC'S OTHER TENANT, one at a time: a monogram and a glyph in the
- * same 112 px would be drawn one over the other, so this is said after
- * gui_sheet_header_glyph() has set the ground and hidden the label it
- * hides. About uses it for its "k", and there is no glyph_k for it: a
- * letter a font already draws does not need to become a 40 px image (kui.h
- * says so where the glyphs are declared).
- *
- * The ink is an argument because it does not survive: a sheet that inherited
- * the last letter's ink would wear a stranger's colour on its own.
- *
- * @param me   The AO.
- * @param text The letter, or the two of them.
- * @param ink  What it is written in.
- */
-static void gui_sheet_header_mono(Gui * const me, const char *text,
-                                  lv_color_t ink)
-{
-    if ( (NULL == me->sheet_root) || gui_sheet_is_page(me->sheet) )
-    {
-        return;
-    }
-    lv_obj_t * const mono = lv_obj_find_by_name(me->sheet_card, "hdr_text");
-
-    if ( NULL != mono )
-    {
-        lv_obj_set_style_text_color(mono, ink, LV_PART_MAIN);
-    }
-    gui_sheet_say(me, "hdr_text", text);
-}
-
-/**
  * @brief Append one pill row to the body and return it.
  *
  * The rows ARE the sheet: a network, a level, a verb, each the same capsule
@@ -23579,46 +23542,6 @@ static uint8_t gui_sheet_find(Gui const * const me, uint16_t tag)
         }
     }
     return found;
-}
-
-/**
- * @brief Put up to three lines in one string, one to a line.
- *
- * @param out  Receives them, broken by newlines.
- * @param size Room in @p out.
- * @param l1   The first; NULL for none.
- * @param l2   The second; NULL for none.
- * @param l3   The third; NULL for none.
- */
-static void gui_lines_join(char *out, size_t size, const char *l1, const char *l2,
-                           const char *l3)
-{
-    const char *const lines[3] = { l1, l2, l3 };
-    size_t used = 0U;
-
-    out[0] = '\0';
-    for ( size_t i = 0U; (sizeof(lines) / sizeof(lines[0])) > i; ++i )
-    {
-        if ( (NULL != lines[i]) && ('\0' != lines[i][0]) && ((size - 1U) > used) )
-        {
-            const char *sep = "";
-            int         n;
-
-            if ( 0U != used )
-            {
-                sep = "\n";
-            }
-            n = snprintf(&out[used], size - used, "%s%s", sep, lines[i]);
-            if ( 0 < n )
-            {
-                used += (size_t)n;
-                if ( (size - 1U) < used )
-                {
-                    used = size - 1U;
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -27756,7 +27679,9 @@ static const char *gui_boot_reason_name(void)
  * AO_Storage to know whether its one verb has anything to act on. from_sd is
  * what makes it the CARD and not the internal volume: `install src="sd:<file>"`
  * reads one of them. A copy of the kodeOS that runs, or an older one, is
- * offered by nothing, and the update service's row shows in its place.
+ * offered by nothing, and the update service's row shows in its place. With
+ * the card out nothing is offered either: the list keeps its files until it
+ * is read again.
  *
  * @param me The AO.
  * @return The file's entry; NULL when the card holds no newer kodeOS image.
@@ -27766,12 +27691,17 @@ static GuiEntry const *gui_os_card_image(Gui const * const me)
     GuiEntry const  *best    = NULL;
     kdrv_slot_desc_t self;
     const char      *running = "";
+    uint8_t          listed  = me->entry_count;
 
+    if ( me->sd_known && !me->sd_mounted )
+    {
+        listed = 0U;
+    }
     if ( kdrv_running_desc(&self) == KODE_OK )
     {
         running = self.version;
     }
-    for ( uint8_t i = 0U; i < me->entry_count; ++i )
+    for ( uint8_t i = 0U; i < listed; ++i )
     {
         GuiEntry const * const e      = &me->entries[i];
         const char            *best_v = NULL;

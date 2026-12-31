@@ -26,7 +26,7 @@
 #define CLOCKSET_BTN_H     72    /**< Their height. */
 #define CLOCKSET_LESS_X    24    /**< The left of less. */
 #define CLOCKSET_MORE_X    213   /**< The left of more. */
-#define CLOCKSET_WORD_MAX  8U    /**< The longest word of a part and its end. */
+#define CLOCKSET_WORD_MAX  16U   /**< Room for a part: any number, and its end. */
 
 /** @brief Where a control stands and what it is written in. */
 typedef struct {
