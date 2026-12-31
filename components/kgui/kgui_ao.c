@@ -1098,7 +1098,6 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_WHY_UNLOCK_DRAG "swipe up"                       /**< What they say of the face a finger took up off Apps. */
 #define GUI_WHY_CLOSE_DRAG  "swipe up"                       /**< What they say of the settings screen a finger pushed back up. */
 #define GUI_WHY_TOP_HELD    "top held"                       /**< What they say of Settings asked for with the top button held. */
-#define GUI_HINT_HOME       "already home"                   /**< What Apps says to the bottom button held for home. */
 #define GUI_WHY_WAKE_TOP    "top pressed twice"                 /**< What the door's line says of the Lock woken with the bottom button. */
 #define GUI_WHY_WAKE_CABLE  "button on a cable"              /**< What the door's line says of the Lock woken by a button while a cable is in. */
 #define GUI_WHY_WAKE_TOUCH  "touch on a cable"              /**< What the door's line says of the Lock woken by a finger while a cable is in. */
@@ -41577,16 +41576,11 @@ static QState gui_browsing_events(Gui * const me, QEvt const * const e)
             break;
         }
         case HOME_SIG: {
-            /* Home is the launcher, and the launcher is where we are: the
-             * hint in the top band says so. No buzz. */
+            /* Home is the launcher, and the launcher is where we are. */
             if ( (uint8_t)GUI_LEVEL_GROUP == me->level )
             {
                 /* Home is the root of the launcher: it closes the open group. */
                 (void)gui_level_back(me, "home");
-            }
-            else
-            {
-                kgui_hint(GUI_HINT_HOME);
             }
             status = Q_HANDLED();
             break;
