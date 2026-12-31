@@ -1153,6 +1153,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_LONG_PRESS_MS   KODE_BUTTON_HOLD_MS                  /**< A finger that stays on an app's row, or on the Wi-Fi or Bluetooth circle, this long, within KUI_GESTURE_TAP_PX of where it landed and with no claim, opens its details or its page: the time TOP held takes. */
 #define GUI_REMOVE_MARGIN_MS 5000U                               /**< What the Removing card waits past AO_AppMgr's own bound on AO_Storage. */
 #define GUI_REMOVE_WAIT_MS  (APPMGR_WIPE_MS + GUI_REMOVE_MARGIN_MS) /**< The longest the Removing card waits for AO_AppMgr to say the erase ended. */
+#define GUI_REMOVE_GUARD_MS 400U                                 /**< The question before Delete takes no yes this long after it is written: the second tap of two on the details' Delete, in the same place, is not an answer. */
 #define GUI_REMOVE_DONE_MS  1500U                                /**< How long the card says the app is deleted before it leaves. */
 #define GUI_PCT_FULL        100                              /**< One hundred percent: a level, a share of the glass. */
 
@@ -2272,6 +2273,7 @@ typedef struct {
     char          dt_label[KODE_APP_DISPLAY_MAX];  /**< What the details call the app they are about, for when it goes. */
     bool          dt_gone;                  /**< The details say their app has gone: a card on the frame, not the module's page. */
     uint32_t      rm_since_ms;              /**< When the erase was asked. */
+    uint32_t      rm_ask_ms;                /**< When the question was written: its Delete takes no answer for GUI_REMOVE_GUARD_MS. */
     uint32_t      rm_over_ms;               /**< When it ended. */
     kgui_icon_spec_t rm_look;               /**< Its icon on the cards, on a picture of its own: the list lets the app's go with the app. */
     uint8_t       rm_end;                   /**< How it ended: a kgui_remove_end_t, once rm_over says so. */
@@ -13740,6 +13742,7 @@ static void gui_remove_fill(Gui * const me)
     me->sheet_locked = false;
     me->rm_busy      = false;
     me->rm_over      = false;
+    me->rm_ask_ms    = khal_time_ms();
     (void)snprintf(title, sizeof(title), "Delete %s?", me->rm_label);
     gui_frame_begin(me);
     gui_ask_card(me, title, KGUI_DTEXT_DELETE_BODY, KGUI_DTEXT_KEEP, KGUI_DTEXT_DELETE, GUI_ACT_DANGER);
@@ -13860,6 +13863,11 @@ static void gui_remove_confirm(Gui * const me)
     if ( me->rm_busy || me->rm_out )
     {
         KLOG_D(TAG, "remove: an answer is on its way; this one is ignored");
+    }
+    else if ( (GUI_SHEET_REMOVE == me->sheet)
+              && (GUI_REMOVE_GUARD_MS > (khal_time_ms() - me->rm_ask_ms)) )
+    {
+        KLOG_D(TAG, "remove: the question takes no answer yet");
     }
     else if ( me->rm_installed && !me->rm_over && !gui_installed_has(me, me->rm_name) )
     {
