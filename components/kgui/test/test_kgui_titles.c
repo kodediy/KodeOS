@@ -173,6 +173,22 @@ void test_the_self_test_words_fit(void)
     TEST_ASSERT_LESS_OR_EQUAL_INT32(ROW_READ_W, kgui_text_px(&kui_font_title, words));
 }
 
+/* The radios' and the keypad's hints fit the same line. */
+void test_the_radio_hints_fit(void)
+{
+    static const char * const HINTS[] = {
+        "Couldn't turn it on", "Couldn't forget it", "Busy. Try again", "Tap Pair new device",
+        "Type 8 or more", "Type the name", "Wrong password", "Couldn't connect",
+        "Network not found", "Weak signal", "Password is full", "Name is full"
+    };
+
+    for ( size_t i = 0U; (sizeof(HINTS) / sizeof(HINTS[0])) > i; ++i )
+    {
+        TEST_ASSERT_LESS_OR_EQUAL_INT32_MESSAGE(KGUI_HINT_WORDS_W,
+                                                kgui_text_px(&kui_font_body, HINTS[i]), HINTS[i]);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -185,5 +201,6 @@ int main(void)
     RUN_TEST(test_the_power_off_refusal_fits_a_hint);
     RUN_TEST(test_the_update_row_fits_its_line);
     RUN_TEST(test_the_self_test_words_fit);
+    RUN_TEST(test_the_radio_hints_fit);
     return UNITY_END();
 }

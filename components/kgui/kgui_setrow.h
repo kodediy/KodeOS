@@ -40,18 +40,10 @@ typedef struct {
  * @brief The Wi-Fi row's words.
  *
  * @param r The radio.
- * @return "Off", "Not responding", "Connecting", "Not connected", or NULL for
- *         the network's own name.
+ * @return "Off", "Not working", "Connecting", "Not connected", or NULL for the
+ *         network's own name.
  */
 const char *kgui_setrow_wifi(kgui_setrow_radio_t const *r);
-
-/**
- * @brief The Bluetooth row's words.
- *
- * @param r The radio; `linked` is not read.
- * @return "Off", "Not responding", "Connecting" or "On".
- */
-const char *kgui_setrow_ble(kgui_setrow_radio_t const *r);
 
 /**
  * @brief Say the charge: "78%", or "78%, charging".

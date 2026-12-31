@@ -39,19 +39,19 @@ void test_wifi_off_its_network_says_it_is_getting_back(void)
 {
     kgui_radio_view_t v = { true, false, true, false, false };
 
-    TEST_ASSERT_EQUAL_STRING("Reconnecting...", kgui_radio_words(&v));
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_radio_words(&v));
     v.reconnecting = false;
-    TEST_ASSERT_EQUAL_STRING("On", kgui_radio_words(&v));
+    TEST_ASSERT_EQUAL_STRING("Not connected", kgui_radio_words(&v));
 }
 
 void test_a_dead_radio_chip_is_never_on(void)
 {
     kgui_radio_view_t v = { true, true, false, false, true };
 
-    TEST_ASSERT_EQUAL_STRING("Not responding", kgui_radio_words(&v));
+    TEST_ASSERT_EQUAL_STRING("Not working", kgui_radio_words(&v));
     v.gave_up   = false;
     v.relinking = true;
-    TEST_ASSERT_EQUAL_STRING("Reconnecting...", kgui_radio_words(&v));
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_radio_words(&v));
 }
 
 void test_a_failed_join_says_why(void)
@@ -64,9 +64,9 @@ void test_a_failed_join_says_why(void)
                              kgui_wifi_fail_words((uint8_t)KDRV_WIFI_FAIL_PASSWORD, -90));
     TEST_ASSERT_EQUAL_STRING("Network not found",
                              kgui_wifi_fail_words((uint8_t)KDRV_WIFI_FAIL_NOT_FOUND, -40));
-    TEST_ASSERT_EQUAL_STRING("Could not join",
+    TEST_ASSERT_EQUAL_STRING("Couldn't connect",
                              kgui_wifi_fail_words((uint8_t)KDRV_WIFI_FAIL_OTHER, -40));
-    TEST_ASSERT_EQUAL_STRING("Could not join",
+    TEST_ASSERT_EQUAL_STRING("Couldn't connect",
                              kgui_wifi_fail_words((uint8_t)KDRV_WIFI_FAIL_NONE, -40));
 }
 
@@ -79,7 +79,7 @@ void test_a_handshake_that_timed_out_is_told_by_the_signal(void)
     TEST_ASSERT_EQUAL_STRING("Wrong password",
                              kgui_wifi_fail_words((uint8_t)KDRV_WIFI_FAIL_HANDSHAKE,
                                                   (int8_t)KGUI_WIFI_WEAK_DBM));
-    TEST_ASSERT_EQUAL_STRING("Signal lost",
+    TEST_ASSERT_EQUAL_STRING("Weak signal",
                              kgui_wifi_fail_words((uint8_t)KDRV_WIFI_FAIL_HANDSHAKE,
                                                   (int8_t)(KGUI_WIFI_WEAK_DBM - 1)));
     /* A hidden network was never heard: the password is the likelier of the two. */
@@ -158,6 +158,8 @@ void test_only_a_wait_with_no_answer_goes_nowhere(void)
     TEST_ASSERT_TRUE(kgui_wifi_goes_nowhere("no_reply"));
     TEST_ASSERT_TRUE(kgui_wifi_goes_nowhere("broker_unreachable"));
     TEST_ASSERT_TRUE(kgui_wifi_goes_nowhere("broker_timeout"));
+    /* A sign-in page that answers in Kode's place shows its own certificate. */
+    TEST_ASSERT_TRUE(kgui_wifi_goes_nowhere("cert_refused"));
     TEST_ASSERT_FALSE(kgui_wifi_goes_nowhere("c5_busy"));
     TEST_ASSERT_FALSE(kgui_wifi_goes_nowhere("bad_answer"));
     TEST_ASSERT_FALSE(kgui_wifi_goes_nowhere("no_memory"));
@@ -165,18 +167,59 @@ void test_only_a_wait_with_no_answer_goes_nowhere(void)
     TEST_ASSERT_FALSE(kgui_wifi_goes_nowhere(NULL));
 }
 
-void test_pair_new_device_says_visible_only_with_the_link_free(void)
+void test_pair_new_device_asks_to_turn_off_the_other_while_it_holds_the_link(void)
 {
     TEST_ASSERT_NULL(kgui_ble_pair_words(false, false, false));
     TEST_ASSERT_NULL(kgui_ble_pair_words(false, false, true));
-    TEST_ASSERT_EQUAL_STRING("Visible to new devices",
-                             kgui_ble_pair_words(true, false, false));
+    /* The board is on the air: the switch says it is visible. */
+    TEST_ASSERT_NULL(kgui_ble_pair_words(true, false, false));
     /* Asked with a device connected: nothing is on the air yet. */
-    TEST_ASSERT_EQUAL_STRING("When the other leaves",
-                             kgui_ble_pair_words(false, true, true));
+    TEST_ASSERT_EQUAL_STRING("Turn off the other", kgui_ble_pair_words(false, true, true));
     /* The time runs and a device took the link: the same is true. */
-    TEST_ASSERT_EQUAL_STRING("When the other leaves",
-                             kgui_ble_pair_words(true, false, true));
+    TEST_ASSERT_EQUAL_STRING("Turn off the other", kgui_ble_pair_words(true, false, true));
+}
+
+void test_bluetooth_says_visible_only_while_it_works(void)
+{
+    kgui_radio_view_t v = { true, false, false, false, false };
+
+    TEST_ASSERT_EQUAL_STRING("On", kgui_ble_words(&v, false));
+    TEST_ASSERT_EQUAL_STRING("Visible", kgui_ble_words(&v, true));
+    v.relinking = true;
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_ble_words(&v, true));
+    v.gave_up = true;
+    TEST_ASSERT_EQUAL_STRING("Not working", kgui_ble_words(&v, true));
+    v.on = false;
+    TEST_ASSERT_EQUAL_STRING("Off", kgui_ble_words(&v, true));
+    TEST_ASSERT_EQUAL_STRING("Off", kgui_ble_words(NULL, true));
+}
+
+void test_the_wifi_switch_says_what_the_search_is_at(void)
+{
+    kgui_radio_view_t v = { true, false, false, false, false };
+
+    TEST_ASSERT_EQUAL_STRING("Searching", kgui_wifi_switch_words(&v, false, 0U));
+    TEST_ASSERT_EQUAL_STRING("Searching", kgui_wifi_switch_words(&v, false, 6U));
+    TEST_ASSERT_EQUAL_STRING("No networks", kgui_wifi_switch_words(&v, true, 0U));
+    TEST_ASSERT_EQUAL_STRING("Not connected", kgui_wifi_switch_words(&v, true, 6U));
+    /* The network's own row says it is connecting. */
+    v.reconnecting = true;
+    TEST_ASSERT_EQUAL_STRING("Not connected", kgui_wifi_switch_words(&v, false, 0U));
+}
+
+void test_the_wifi_switch_says_the_radio_before_the_search(void)
+{
+    kgui_radio_view_t v = { true, true, false, false, false };
+
+    /* The network's own row names it. */
+    TEST_ASSERT_NULL(kgui_wifi_switch_words(&v, false, 0U));
+    v.relinking = true;
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_wifi_switch_words(&v, false, 0U));
+    v.gave_up = true;
+    TEST_ASSERT_EQUAL_STRING("Not working", kgui_wifi_switch_words(&v, false, 0U));
+    v.on = false;
+    TEST_ASSERT_EQUAL_STRING("Off", kgui_wifi_switch_words(&v, false, 0U));
+    TEST_ASSERT_EQUAL_STRING("Off", kgui_wifi_switch_words(NULL, false, 0U));
 }
 
 void test_a_sweep_ended_for_a_newer_request_is_not_asked_again_at_once(void)
@@ -202,27 +245,119 @@ void test_a_sweep_the_pages_own_join_ended_is_asked_again_soon(void)
     TEST_ASSERT_EQUAL_INT(KGUI_SCAN_NEXT_SOON, kgui_wifi_scan_next(false, true, true));
 }
 
-void test_a_press_on_a_channel_that_is_not_trying_asks_it_to_join(void)
+void test_the_channels_switch_is_off_only_when_it_was_turned_off(void)
 {
-    /* Off, waiting out a failed try, refused, or with no identity: nothing is
-     * under way, so the press is `chan=on`, which joins or tries again now. */
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_OFF));
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_WAITING));
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_REFUSED));
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_ON, kgui_wifi_chan_press((uint8_t)CHAN_NO_IDENTITY));
+    TEST_ASSERT_FALSE(kgui_wifi_chan_on((uint8_t)CHAN_OFF));
+    TEST_ASSERT_TRUE(kgui_wifi_chan_on((uint8_t)CHAN_WAITING));
+    TEST_ASSERT_TRUE(kgui_wifi_chan_on((uint8_t)CHAN_REFUSED));
+    TEST_ASSERT_TRUE(kgui_wifi_chan_on((uint8_t)CHAN_NO_IDENTITY));
+    TEST_ASSERT_TRUE(kgui_wifi_chan_on((uint8_t)CHAN_JOINING));
+    TEST_ASSERT_TRUE(kgui_wifi_chan_on((uint8_t)CHAN_UP));
+    TEST_ASSERT_TRUE(kgui_wifi_chan_on((uint8_t)CHAN_NO_NET));
+    /* A state this build does not know is a channel at work. */
+    TEST_ASSERT_TRUE(kgui_wifi_chan_on(UINT8_MAX));
 }
 
-void test_a_press_on_a_channel_joining_or_up_asks_it_to_leave(void)
+void test_every_try_of_the_channel_is_one_word(void)
 {
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_OFF, kgui_wifi_chan_press((uint8_t)CHAN_JOINING));
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_OFF, kgui_wifi_chan_press((uint8_t)CHAN_UP));
-    /* A state this build does not know is a channel at work: the press leaves. */
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_OFF, kgui_wifi_chan_press(UINT8_MAX));
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_wifi_chan_words((uint8_t)CHAN_JOINING, false));
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_wifi_chan_words((uint8_t)CHAN_WAITING, false));
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_wifi_chan_words((uint8_t)CHAN_NO_NET, false));
+    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_wifi_chan_words(UINT8_MAX, false));
 }
 
-void test_a_press_with_no_network_asks_nothing(void)
+void test_the_channel_on_a_network_that_goes_nowhere_is_not_connected(void)
 {
-    TEST_ASSERT_EQUAL_INT(KGUI_CHAN_PRESS_NO_NET, kgui_wifi_chan_press((uint8_t)CHAN_NO_NET));
+    TEST_ASSERT_EQUAL_STRING("Not connected", kgui_wifi_chan_words((uint8_t)CHAN_WAITING, true));
+    TEST_ASSERT_EQUAL_STRING("Not connected", kgui_wifi_chan_words((uint8_t)CHAN_JOINING, true));
+}
+
+void test_the_channel_says_its_ends(void)
+{
+    TEST_ASSERT_EQUAL_STRING("Connected", kgui_wifi_chan_words((uint8_t)CHAN_UP, false));
+    TEST_ASSERT_EQUAL_STRING("Off", kgui_wifi_chan_words((uint8_t)CHAN_OFF, false));
+    TEST_ASSERT_EQUAL_STRING("Get support", kgui_wifi_chan_words((uint8_t)CHAN_REFUSED, false));
+    TEST_ASSERT_EQUAL_STRING("Get support", kgui_wifi_chan_words((uint8_t)CHAN_NO_IDENTITY, false));
+}
+
+/** @brief A face whose characters are all ten pixels wide. */
+static int32_t px_ten(const char *text, const void *ctx)
+{
+    int32_t w = 0;
+
+    (void)ctx;
+    for ( size_t i = 0U; '\0' != text[i]; ++i )
+    {
+        if ( 0x80U != ((uint8_t)text[i] & 0xC0U) )
+        {
+            w += 10;
+        }
+    }
+    return w;
+}
+
+void test_a_name_that_fits_is_whole(void)
+{
+    char out[KGUI_WIFI_CUT_BYTES];
+
+    kgui_wifi_name_cut(out, sizeof(out), "Kode Studio", 110, &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("Kode Studio", out);
+    kgui_wifi_name_cut(out, sizeof(out), "", 0, &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("", out);
+}
+
+void test_a_long_name_keeps_both_its_ends(void)
+{
+    char out[KGUI_WIFI_CUT_BYTES];
+
+    kgui_wifi_name_cut(out, sizeof(out), "DIGIFIBRA-PLUS-eRy9", 140, &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("DIGIFI...-eRy9", out);
+    kgui_wifi_name_cut(out, sizeof(out), "DIGIFIBRA-PLUS-Q2dx", 140, &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("DIGIFI...-Q2dx", out);
+    kgui_wifi_name_cut(out, sizeof(out), "MOVISTAR_8F2A", 120, &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("MOVIS...8F2A", out);
+    TEST_ASSERT_TRUE(120 >= px_ten(out, NULL));
+    /* The longest name there is, whole and with its dots. */
+    kgui_wifi_name_cut(out, sizeof(out), "0123456789abcdef0123456789abcdef", 340, &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("0123456789abcdef0123456789abcdef", out);
+}
+
+void test_a_cut_never_splits_a_character(void)
+{
+    char out[KGUI_WIFI_CUT_BYTES];
+
+    kgui_wifi_name_cut(out, sizeof(out), "\xC3\xB1\xC3\xB1\xC3\xB1\xC3\xB1\xC3\xB1\xC3\xB1", 50,
+                       &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("\xC3\xB1...\xC3\xB1", out);
+}
+
+void test_a_name_with_no_room_ends(void)
+{
+    char out[KGUI_WIFI_CUT_BYTES];
+
+    kgui_wifi_name_cut(out, sizeof(out), "Kode Studio", 0, &px_ten, NULL);
+    TEST_ASSERT_EQUAL_STRING("K...", out);
+}
+
+void test_a_first_sweep_is_kept_strongest_first(void)
+{
+    int8_t const list[4] = { -40, -60, -80, 0 };
+
+    TEST_ASSERT_EQUAL_UINT8(0U, kgui_wifi_scan_place(list, 3U, 4U, -30, false));
+    TEST_ASSERT_EQUAL_UINT8(2U, kgui_wifi_scan_place(list, 3U, 4U, -70, false));
+    TEST_ASSERT_EQUAL_UINT8(3U, kgui_wifi_scan_place(list, 3U, 4U, -90, false));
+    TEST_ASSERT_EQUAL_UINT8(0U, kgui_wifi_scan_place(list, 0U, 4U, -90, false));
+    /* Full: the weakest has no place. */
+    TEST_ASSERT_EQUAL_UINT8(3U, kgui_wifi_scan_place(list, 3U, 3U, -90, false));
+}
+
+void test_a_settled_list_does_not_move(void)
+{
+    int8_t const list[4] = { -40, -60, -80, 0 };
+
+    TEST_ASSERT_EQUAL_UINT8(3U, kgui_wifi_scan_place(list, 3U, 4U, -30, true));
+    TEST_ASSERT_EQUAL_UINT8(2U, kgui_wifi_scan_place(list, 3U, 3U, -30, true));
+    TEST_ASSERT_EQUAL_UINT8(3U, kgui_wifi_scan_place(list, 3U, 3U, -90, true));
 }
 
 /* Weak under the number the failed join's words already use, and no lower. */
@@ -251,17 +386,36 @@ void test_a_weak_network_stays_weak_until_it_climbs_its_margin(void)
 void test_a_networks_row_says_what_it_is(void)
 {
     TEST_ASSERT_EQUAL_STRING("Connected", kgui_wifi_net_words(KGUI_NET_LINKED, false));
-    TEST_ASSERT_EQUAL_STRING("Saved, in range", kgui_wifi_net_words(KGUI_NET_SAVED_NEAR, false));
+    TEST_ASSERT_EQUAL_STRING("Saved", kgui_wifi_net_words(KGUI_NET_SAVED_NEAR, false));
     TEST_ASSERT_EQUAL_STRING("Open", kgui_wifi_net_words(KGUI_NET_OPEN, false));
-    TEST_ASSERT_EQUAL_STRING("Password", kgui_wifi_net_words(KGUI_NET_SECURED, false));
+    /* The lock on its disc says it. */
+    TEST_ASSERT_NULL(kgui_wifi_net_words(KGUI_NET_SECURED, false));
+    TEST_ASSERT_EQUAL_STRING("Not supported", kgui_wifi_net_words(KGUI_NET_ENTERPRISE, false));
 }
 
 void test_a_weak_networks_row_says_so(void)
 {
-    TEST_ASSERT_EQUAL_STRING("Connected, low signal", kgui_wifi_net_words(KGUI_NET_LINKED, true));
-    TEST_ASSERT_EQUAL_STRING("Saved, low signal", kgui_wifi_net_words(KGUI_NET_SAVED_NEAR, true));
-    TEST_ASSERT_EQUAL_STRING("Open, low signal", kgui_wifi_net_words(KGUI_NET_OPEN, true));
-    TEST_ASSERT_EQUAL_STRING("Password, low signal", kgui_wifi_net_words(KGUI_NET_SECURED, true));
+    TEST_ASSERT_EQUAL_STRING("Weak signal", kgui_wifi_net_words(KGUI_NET_LINKED, true));
+    TEST_ASSERT_EQUAL_STRING("Weak signal", kgui_wifi_net_words(KGUI_NET_SAVED_NEAR, true));
+    TEST_ASSERT_EQUAL_STRING("Weak signal", kgui_wifi_net_words(KGUI_NET_OPEN, true));
+    TEST_ASSERT_EQUAL_STRING("Weak signal", kgui_wifi_net_words(KGUI_NET_SECURED, true));
+    /* However it is heard, the board cannot join it. */
+    TEST_ASSERT_EQUAL_STRING("Not supported", kgui_wifi_net_words(KGUI_NET_ENTERPRISE, true));
+}
+
+void test_a_network_is_told_by_the_security_it_announces(void)
+{
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_OPEN, kgui_wifi_net_of_auth(0U));
+    /* WPA2, WPA3, and a number this build does not know: a password. */
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_SECURED, kgui_wifi_net_of_auth(3U));
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_SECURED, kgui_wifi_net_of_auth(6U));
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_SECURED, kgui_wifi_net_of_auth(UINT8_MAX));
+    /* The ones that ask for a user. */
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_ENTERPRISE, kgui_wifi_net_of_auth(5U));
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_ENTERPRISE, kgui_wifi_net_of_auth(10U));
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_ENTERPRISE, kgui_wifi_net_of_auth(14U));
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_ENTERPRISE, kgui_wifi_net_of_auth(15U));
+    TEST_ASSERT_EQUAL_INT(KGUI_NET_ENTERPRISE, kgui_wifi_net_of_auth(16U));
 }
 
 /* A network nobody hears has no strength to speak of. */
@@ -287,17 +441,28 @@ int main(void)
     RUN_TEST(test_a_join_that_ended_on_no_network_came_to_nothing);
     RUN_TEST(test_a_failure_is_the_passwords_when_its_words_say_so);
     RUN_TEST(test_only_a_wait_with_no_answer_goes_nowhere);
-    RUN_TEST(test_pair_new_device_says_visible_only_with_the_link_free);
+    RUN_TEST(test_pair_new_device_asks_to_turn_off_the_other_while_it_holds_the_link);
+    RUN_TEST(test_bluetooth_says_visible_only_while_it_works);
+    RUN_TEST(test_the_wifi_switch_says_what_the_search_is_at);
+    RUN_TEST(test_the_wifi_switch_says_the_radio_before_the_search);
     RUN_TEST(test_a_sweep_ended_for_a_newer_request_is_not_asked_again_at_once);
     RUN_TEST(test_a_refused_or_failed_sweep_is_asked_again_soon);
     RUN_TEST(test_a_sweep_the_pages_own_join_ended_is_asked_again_soon);
-    RUN_TEST(test_a_press_on_a_channel_that_is_not_trying_asks_it_to_join);
-    RUN_TEST(test_a_press_on_a_channel_joining_or_up_asks_it_to_leave);
-    RUN_TEST(test_a_press_with_no_network_asks_nothing);
+    RUN_TEST(test_the_channels_switch_is_off_only_when_it_was_turned_off);
+    RUN_TEST(test_every_try_of_the_channel_is_one_word);
+    RUN_TEST(test_the_channel_on_a_network_that_goes_nowhere_is_not_connected);
+    RUN_TEST(test_the_channel_says_its_ends);
+    RUN_TEST(test_a_name_that_fits_is_whole);
+    RUN_TEST(test_a_long_name_keeps_both_its_ends);
+    RUN_TEST(test_a_cut_never_splits_a_character);
+    RUN_TEST(test_a_name_with_no_room_ends);
+    RUN_TEST(test_a_first_sweep_is_kept_strongest_first);
+    RUN_TEST(test_a_settled_list_does_not_move);
     RUN_TEST(test_a_network_is_weak_under_its_number);
     RUN_TEST(test_a_weak_network_stays_weak_until_it_climbs_its_margin);
     RUN_TEST(test_a_networks_row_says_what_it_is);
     RUN_TEST(test_a_weak_networks_row_says_so);
+    RUN_TEST(test_a_network_is_told_by_the_security_it_announces);
     RUN_TEST(test_a_saved_network_out_of_range_is_saved_alone);
     return UNITY_END();
 }

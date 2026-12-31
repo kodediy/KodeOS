@@ -29,22 +29,9 @@ void test_the_wifi_row_names_its_network_only_while_it_works(void)
     r.linked  = false;
     TEST_ASSERT_EQUAL_STRING("Not connected", kgui_setrow_wifi(&r));
     r.gave_up = true;
-    TEST_ASSERT_EQUAL_STRING("Not responding", kgui_setrow_wifi(&r));
+    TEST_ASSERT_EQUAL_STRING("Not working", kgui_setrow_wifi(&r));
     r.on = false;
     TEST_ASSERT_EQUAL_STRING("Off", kgui_setrow_wifi(&r));
-}
-
-void test_the_bluetooth_row(void)
-{
-    kgui_setrow_radio_t r = { true, false, false, false };
-
-    TEST_ASSERT_EQUAL_STRING("On", kgui_setrow_ble(&r));
-    r.seeking = true;
-    TEST_ASSERT_EQUAL_STRING("Connecting", kgui_setrow_ble(&r));
-    r.gave_up = true;
-    TEST_ASSERT_EQUAL_STRING("Not responding", kgui_setrow_ble(&r));
-    r.on = false;
-    TEST_ASSERT_EQUAL_STRING("Off", kgui_setrow_ble(&r));
 }
 
 void test_the_charge_is_written_with_no_space(void)
@@ -165,7 +152,7 @@ void test_who_sets_the_clock(void)
 
 void test_the_words_fit_their_rows(void)
 {
-    TEST_ASSERT_LESS_OR_EQUAL_INT32(ROOM_ARROW, kgui_text_px(&kui_font_body, "Not responding"));
+    TEST_ASSERT_LESS_OR_EQUAL_INT32(ROOM_ARROW, kgui_text_px(&kui_font_body, "Not working"));
     TEST_ASSERT_LESS_OR_EQUAL_INT32(ROOM_ARROW, kgui_text_px(&kui_font_body, "Off while muted"));
     TEST_ASSERT_LESS_OR_EQUAL_INT32(ROOM_ARROW, kgui_text_px(&kui_font_body, "100%, charging"));
     TEST_ASSERT_LESS_OR_EQUAL_INT32(ROOM_ARROW, kgui_text_px(&kui_font_body, "12:59 PM, 30 Nov"));
@@ -180,7 +167,6 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_the_wifi_row_names_its_network_only_while_it_works);
-    RUN_TEST(test_the_bluetooth_row);
     RUN_TEST(test_the_charge_is_written_with_no_space);
     RUN_TEST(test_silence_is_said_on_the_vibration_row);
     RUN_TEST(test_a_supply_says_what_it_is_doing);

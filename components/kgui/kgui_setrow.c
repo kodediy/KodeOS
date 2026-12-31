@@ -21,7 +21,7 @@ const char *kgui_setrow_wifi(kgui_setrow_radio_t const *r)
     }
     else if ( r->gave_up )
     {
-        words = "Not responding";
+        words = "Not working";
     }
     else if ( r->seeking )
     {
@@ -34,29 +34,6 @@ const char *kgui_setrow_wifi(kgui_setrow_radio_t const *r)
     else
     {
         /* On, and on no network. */
-    }
-    return words;
-}
-
-const char *kgui_setrow_ble(kgui_setrow_radio_t const *r)
-{
-    const char *words = "On";
-
-    if ( !r->on )
-    {
-        words = "Off";
-    }
-    else if ( r->gave_up )
-    {
-        words = "Not responding";
-    }
-    else if ( r->seeking )
-    {
-        words = "Connecting";
-    }
-    else
-    {
-        /* On and working. */
     }
     return words;
 }

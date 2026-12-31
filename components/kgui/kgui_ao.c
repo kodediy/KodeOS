@@ -85,6 +85,7 @@
 #include "kgui_ring.h"     /* the Ring, on the glass's edge and round an icon */
 #include "kgui_return.h"   /* the first frame after an app, and how long it waits for the list */
 #include "kgui_welcome.h"  /* the landing on the face after Welcome */
+#include "kgui_typing.h"   /* when a typed text can be sent */
 #include "kgui_wifi.h"     /* the radios' rows' words, and why a join failed */
 #include "kgui_trim.h"     /* a name without the spaces at its ends */
 #include "kgui_selftest.h" /* what the Self-test page says about the last run */
@@ -309,7 +310,8 @@ typedef enum {
     GUI_SHEET_FAULT,      /* "kodeOS restarted": the fault notice */
     GUI_SHEET_EVICT,      /* "Remove Chess?": an install takes an app with no copy */
     GUI_SHEET_CARD_FULL,  /* "microSD card is full" */
-    GUI_SHEET_WENT_BACK   /* a kodeOS that did not start */
+    GUI_SHEET_WENT_BACK,  /* a kodeOS that did not start */
+    GUI_SHEET_NET         /* the network the board is on, over the Wi-Fi page */
 } GuiSheet;
 
 /**
@@ -330,9 +332,9 @@ static const char *gui_sheet_kind_name(GuiSheet kind)
         "pins", "time", "clock", "choice", "details", "opening", "failure", "poweroff", "pairing",
         "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
         "reset", "resetting", "update", "forget", "tech", "name",
-        "testask", "checks", "fault", "evict", "cardfull", "wentback"
+        "testask", "checks", "fault", "evict", "cardfull", "wentback", "net"
     };
-    _Static_assert((sizeof(NAMES) / sizeof(NAMES[0])) == ((size_t)GUI_SHEET_WENT_BACK + 1U),
+    _Static_assert((sizeof(NAMES) / sizeof(NAMES[0])) == ((size_t)GUI_SHEET_NET + 1U),
                    "one name per GuiSheet, in the enum's order");
     const char *name = "?";
 
@@ -458,6 +460,7 @@ static bool gui_sheet_is_page(GuiSheet kind)
         case GUI_SHEET_TEST:
         case GUI_SHEET_CHECKS:
         case GUI_SHEET_TECH:
+        case GUI_SHEET_NET:
         case GUI_SHEET_KODY: {
             page = true;
             break;
@@ -900,22 +903,22 @@ enum {
  * words; the text typed is never one of them. */
 #define GUI_KBD_PASSWORD     "Password"            /**< What the empty field asks for while a password is typed. */
 #define GUI_KBD_NETWORK_NAME "Network name"        /**< What the empty field asks for while a hidden network's name is typed. */
-#define GUI_KBD_HIDDEN       "Hidden network"      /**< The Wi-Fi list's last row, and the keypad's title until the name is in. */
-#define GUI_KBD_HIDDEN_SUB   "Type its name"       /**< The second line of that row. */
+#define GUI_KBD_HIDDEN       "Other network"       /**< The Wi-Fi list's last row, and the keypad's title until the name is in. */
 #define GUI_KBD_JOIN         "Join"                /**< The yellow pill while a password is typed. */
 #define GUI_KBD_NEXT         "Next"                /**< The yellow pill while a hidden network's name is typed. */
-#define GUI_KBD_JOIN_DOT_MS  400U                  /**< One more dot after Joining. */
-#define GUI_KBD_JOINED       "Joined"              /**< The outcome of a join that worked. */
-#define GUI_KBD_REFUSED      "Could not join"      /**< The outcome of a join that got no answer, or no start. */
+#define GUI_KBD_REFUSED      "Couldn't connect"      /**< The outcome of a join that got no answer, or no start. */
 #define GUI_KBD_PASS_FULL    "Password is full"    /**< A 64th character was refused. */
 #define GUI_KBD_NAME_FULL    "Name is full"        /**< A 33rd character of a name was refused. */
-#define GUI_KBD_NEED_PASS    "Type the password"   /**< Join with nothing typed, for a network that has a password. */
-#define GUI_KBD_SHORT_PASS   "Needs 8 characters"    /**< Join with fewer than WPA's eight. */
+#define GUI_KBD_SHORT_PASS   "Type 8 or more"      /**< Join with fewer than WPA's eight. */
 #define GUI_KBD_PASS_MIN     8U                    /**< WPA2 and WPA3 passwords are 8 characters at the least. */
 #define GUI_KBD_NEED_NAME    "Type the name"       /**< Next with nothing typed. */
-#define GUI_KBD_SCANNING     "Scanning, try again" /**< Join while the radio is still looking for networks: it would refuse. */
-#define GUI_WIFI_JOINING     "Joining..."          /**< What a row of the Wi-Fi page says while the join it asked for is out. */
-#define GUI_WIFI_LEAVING     "Disconnecting..."    /**< What the connected network's row says from the press that leaves it until it is left. */
+#define GUI_KBD_JOINING_WORD "Connecting"          /**< What the field says while the join is out. */
+#define GUI_KBD_PASS_ANY     "Password, if any"    /**< What the empty field asks for when the network may have no password. */
+#define GUI_WIFI_NAME_W      276                   /**< The widest a network's name is on its row, in pixels. */
+#define GUI_WIFI_LINKED_W    236                   /**< ...and on the row of the one in use, which has an arrow. */
+#define GUI_WIFI_TITLE_W     230                   /**< The widest a network's name is as a title, in pixels. */
+#define GUI_WIFI_JOINING     "Connecting"          /**< What a row of the Wi-Fi page says while the join it asked for is out. */
+#define GUI_WIFI_LEAVING     "Disconnecting"       /**< What the connected network's row says from the press that leaves it until it is left. */
 #define GUI_WIFI_LEAVE_GUARD_MS 10000U             /**< A leave the radio has not made in this long is given up, and the row says Connected again. */
 
 /**
@@ -1439,10 +1442,15 @@ typedef enum {
 #define GUI_SHEET_LINE_STEP_Y  ((int32_t)30)
 #define GUI_FORGET_KEEP        "Keep"                       /**< The forget question's left pill. */
 #define GUI_FORGET_ACT         "Forget"                     /**< ...and its right pill. */
-#define GUI_FORGET_WIFI_TITLE  "Forget %s?"                 /**< The network question's title. */
+#define GUI_FORGET_WIFI_TITLE  "Forget %s"                  /**< The network question's title, on one line. */
+#define GUI_FORGET_WIFI_LONG   "Forget\n%s"                 /**< ...and with the name on a line of its own. */
+#define GUI_FORGET_LINE_W      366                          /**< The widest a line of that title is, in pixels. */
+#define GUI_FORGET_LOST        "Couldn't forget it"         /**< The hint for a network the radio did not forget. */
 #define GUI_FORGET_WIFI_BODY   "You'll need the password again." /**< ...and its body. */
 #define GUI_FORGET_BLE_TITLE   "Forget all devices?"        /**< The paired devices' question's title. */
 #define GUI_FORGET_BLE_BODY    "You'll need to pair them again." /**< ...and its body. */
+#define GUI_FORGET_ONE_TITLE   "Forget this device?"        /**< The title when one device alone is paired. */
+#define GUI_FORGET_ONE_BODY    "You'll need to pair it again." /**< ...and its body. */
 #define GUI_FORGET_TITLE_MAX   48U                          /**< Room for the network question's title: the words and a 32 byte name. */
 #define GUI_EVICT_TITLE_ONE    "Remove %s?" /**< The question before an install takes an app with no copy. */
 #define GUI_EVICT_TITLE_MANY   "Remove %u apps?"            /**< ...and before it takes several. */
@@ -1464,8 +1472,7 @@ typedef enum {
  * battery, a board's name - is a handful of rows written by this file.
  */
 #define GUI_SHEET_ROWS_MAX  32U
-#define GUI_CHAN_TEXT_MAX   28U     /**< room for the row's words, a countdown of any length included */
-#define GUI_CHAN_WAIT_MAX_S 3600U   /**< the longest wait the row will count */
+#define GUI_CHAN_NAME       "Kode online"  /**< The Kode channel's row on the Wi-Fi page. */
 
 /**
  * @brief What a row is about, written into me->sheet_tag[] beside it.
@@ -1489,7 +1496,9 @@ typedef enum {
 #define GUI_TAG_WIFI_LINKED   31U   /* the network this board is on         */
 #define GUI_TAG_WIFI_CHANNEL  32U   /* whether the Kode channel is joined   */
 #define GUI_TAG_WIFI_HIDDEN   33U   /* a network that hides its name        */
-#define GUI_WIFI_FIXED_ROWS   1U    /* the switch: the row above any network */
+#define GUI_TAG_NET_STATE     34U   /* how the network in use is doing      */
+#define GUI_TAG_NET_LEAVE     35U   /* step off the network in use          */
+#define GUI_TAG_NET_FORGET    36U   /* forget the network in use            */
 #define GUI_TAG_BLE_SWITCH    40U   /* the BLE stack, on or off             */
 #define GUI_TAG_BLE_CONSOLE   41U   /* a central is on the console          */
 #define GUI_TAG_BLE_BONDS     42U   /* how many peers are remembered        */
@@ -1502,8 +1511,9 @@ typedef enum {
 #define GUI_CONFIG_KEY_BLE_NAME "ble_name" /* `config`'s name for kgui/blename. */
 #define GUI_BLE_NAME_NONE     "-"      /* `ble_name`'s value for no name: the serial. */
 #define GUI_BLE_NAME_BARE     "KODE-DOT" /* The name with neither a stored one nor a serial. */
-#define GUI_TAG_BLE_NAME      44U   /* the name it shows                    */
 #define GUI_TAG_BLE_FORGET    43U   /* forget every one of them             */
+#define GUI_BLE_AIR_MAX       30U   /**< The name on the air and its terminator (BleStateEvt.name). */
+#define GUI_BLE_COUNT_MAX     16U   /**< "255 devices" and its terminator. */
 #define GUI_TAG_BLE_PAIR      45U   /* show the board, so a new one pairs   */
 #define GUI_TAG_BAT_VALUE     50U   /* what is left, as a fill              */
 #define GUI_TAG_BAT_FLOW      51U   /* what the cell is doing, and why      */
@@ -1598,9 +1608,10 @@ typedef struct {
 /**
  * @brief The pages that open over another page and the page each goes back
  *        to: More's pages (Wi-Fi, Bluetooth, Battery, Time, Sleep, Pins, Kody,
- *        Self-test, About), About's Technical, Time's page to set the clock, and the Wi-Fi
- *        page's keypad, which is no list and goes back the same way (to
- *        the row that opened it: me->kbd_door, not the door written here).
+ *        Self-test, About), About's Technical, Time's page to set the clock,
+ *        the page of the network in use, and the Wi-Fi page's keypad, which is
+ *        no list and goes back the same way (to the row that opened it:
+ *        me->kbd_door, not the door written here).
  *
  * ONE MECHANISM FOR ALL. A page opens only in place over its own page
  * (gui_sheet_open_taken()), and every way back - the bottom button, a drag
@@ -1633,6 +1644,8 @@ static const GuiListPage s_list_pages[] = {
     { GUI_SHEET_TECH,     GUI_SHEET_ABOUT,  (uint16_t)GUI_TAG_ABOUT_TECH,
       "About" },
     { GUI_SHEET_KEYPAD,   GUI_SHEET_WIFI,   (uint16_t)GUI_TAG_WIFI_HIDDEN,
+      "Wi-Fi" },
+    { GUI_SHEET_NET,      GUI_SHEET_WIFI,   (uint16_t)GUI_TAG_WIFI_LINKED,
       "Wi-Fi" },
 };
 
@@ -1725,7 +1738,10 @@ static const GuiListPage s_list_pages[] = {
  */
 #define GUI_PAIR_HOLD_MS     1200U
 #define GUI_PAIR_OK_WORD     "Paired"      /**< The outcome of a pairing that went through, and the name of its screen. */
-#define GUI_PAIR_NO_WORD     "Not paired"  /**< The name of the screen of a pairing that did not. */
+#define GUI_PAIR_NO_WORD     "Couldn't pair" /**< The title of a pairing that did not. */
+#define GUI_PAIR_NO_LINE     "Try again\non the other device." /**< ...and what to do about it. */
+#define GUI_PAIR_CLOSE       "Close"       /**< The code's button: it refuses the pairing. */
+#define GUI_PAIR_HIDDEN      "Tap Pair new device" /**< The hint when a device asks and the board takes no new one. */
 #define GUI_PAIR_TEXT_Y      240           /**< Where the words under a pairing's code begin. */
 #endif
 
@@ -3088,18 +3104,14 @@ typedef struct {
     bool     wifi_linked;    /**< Associated with an address.               */
     bool     wifi_weak;      /**< ...and it is heard weakly (kgui_wifi_weak()). */
     char     wifi_ssid[GUI_SSID_BYTES]; /**< 32 plus the terminator (802.11).   */
-    bool     wifi_reconnecting; /**< Off its network and getting back on one. */
+    bool     wifi_reconnecting; /**< Off its network and joining one right now:
+                               *   not while it waits between two tries.    */
     bool     radio_relinking; /**< The link to the radio chip was lost and is
                                *   being built again.                       */
     bool     radio_gave_up;  /**< ...and nothing more is tried until somebody
                                *   asks: Wi-Fi and Bluetooth do nothing.    */
 #if CONFIG_KODEOS_CHANNEL
     uint8_t  chan_state;     /**< chan_state_t: where the Kode channel is.  */
-    uint32_t chan_at_ms;     /**< khal_time_ms() when CHANNEL_STATE_SIG last
-                               *   came: the wait is counted from here.      */
-    uint32_t chan_wait_ms;   /**< CHAN_WAITING: the wait it announced then.  */
-    uint32_t chan_shown_s;   /**< The seconds the row's line says now, so the
-                               *   tick rewrites it when they change only.   */
     bool     chan_nowhere;   /**< Its last wait said the network reaches
                                *   nothing (kgui_wifi_goes_nowhere()); kept
                                *   through the next try, until it is up or
@@ -3112,6 +3124,7 @@ typedef struct {
     bool     ble_pair_wait;  /**< It was asked with a device connected and
                               *   starts when that one leaves.              */
     bool     ble_linked;     /**< A device is connected: nothing is on the air. */
+    char     ble_air[GUI_BLE_AIR_MAX]; /**< The name it is advertised with, as AO_Radio says it. */
     bool     ble_console;    /**< A central is attached to the console.     */
     uint8_t  ble_bonds;      /**< Bonded peers in the store. A COUNT is all
                                *   the radio exposes - no names, no
@@ -3322,9 +3335,19 @@ typedef struct {
                                *   words a join that fails.                 */
     uint16_t row_join_door;  /**< The row's tag, where the ring goes back to
                                *   from the keypad a wrong password opens.  */
-    uint8_t  leave;          /**< GUI_LEAVE_* stage: the leave a press on the
-                               *   connected network's row asked for. Kept
-                               *   only while the Wi-Fi page is the card.   */
+    char     row_fail_ssid[GUI_SSID_BYTES];
+                             /**< The network the last join of a row did not
+                               *   get on: its row says so until another
+                               *   join, an address or the page's end.      */
+    char     net_ssid[GUI_SSID_BYTES];
+                             /**< The network GUI_SHEET_NET is about.       */
+    bool     net_left;       /**< That page has asked to go back: it asks
+                               *   once.                                    */
+    bool     forget_out;     /**< A network's Forget has not been answered. */
+    uint8_t  leave;          /**< GUI_LEAVE_* stage: the leave Disconnect
+                               *   asked for on the page of the network in
+                               *   use. Kept only while the Wi-Fi page is
+                               *   the card.                                */
     uint32_t leave_ms;       /**< When it was asked, for
                                *   GUI_WIFI_LEAVE_GUARD_MS.                 */
 
@@ -3343,7 +3366,8 @@ typedef struct {
                               *   one. It words a join that fails.          */
     uint16_t kbd_door;       /**< The tag of the Wi-Fi row that opened the keypad,
                               *   where the ring goes back to.              */
-    uint8_t  kbd_join_dot;   /**< How many dots after Joining, less one. */
+    bool     kbd_back;       /**< The keypad a system card covered is on its way
+                              *   back, with its text (gui_sheet_reopen()).   */
     uint32_t kbd_join_ms;    /**< khal_time_ms() when the join was asked for. */
     bool     kbd_secret;     /**< The keypad is up and holds the pad's lines back
                               *   from the log (gui_secret_begin()).         */
@@ -3593,6 +3617,7 @@ static void gui_zone_open(Gui * const me);
 static uint32_t gui_time_minute(Gui const * const me);
 #if CONFIG_KODEOS_BLE
 static const char *gui_ble_name_shown(Gui const * const me);
+static const char *gui_ble_state_words(Gui const * const me);
 static void gui_ble_name_send(Gui const * const me);
 static void gui_ble_name_config(Gui * const me, KodeConfigReqEvt const * const r);
 #endif
@@ -3608,6 +3633,7 @@ static void gui_level_grow_cut(Gui * const me);
 static void gui_level_grow_tick(Gui * const me, uint32_t now);
 static void gui_level_title_place(Gui * const me, int32_t box_y);
 static void gui_page_title_show(Gui * const me);
+static void gui_page_disc(lv_obj_t const *row, bool on);
 static void gui_time_act(Gui * const me, uint16_t tag, int8_t step);
 static void gui_more_act(Gui * const me, uint16_t tag);
 static void gui_sheet_header(Gui * const me, const void *glyph, lv_color_t col,
@@ -3663,13 +3689,31 @@ static void on_wifi_saved_pressed(lv_event_t *e);
 static void gui_wifi_list_ask(Gui * const me);
 static void gui_wifi_link_row(Gui * const me);
 static const char *gui_wifi_link_words(Gui const * const me);
+static int32_t gui_font_px(const char *text, const void *ctx);
+static void gui_wifi_net_row(Gui * const me, uint16_t tag, const char *ssid, kgui_net_t net,
+                             int8_t rssi);
+static void gui_wifi_scan_sort(Gui * const me);
+static const char *gui_net_words(Gui const * const me);
+static void gui_net_fill(Gui * const me);
+static void gui_net_act(Gui * const me, uint16_t tag);
+static bool gui_net_stale(Gui const * const me);
+static void gui_net_close(Gui * const me);
+static void gui_wifi_forget_ask(Gui * const me, const char *ssid);
 static void gui_kbd_begin(Gui * const me, const char *ssid, bool hidden,
                           int8_t rssi, uint16_t door);
-static void gui_kbd_apply(Gui const * const me);
+static void gui_kbd_apply(Gui const * const me, const char *text);
+static void gui_kbd_title(Gui * const me);
+static void gui_kbd_park(Gui * const me);
+static void gui_kbd_unpark(Gui * const me);
+static bool gui_kbd_returns(Gui const * const me);
+static bool gui_kbd_name_again(Gui * const me);
 static void gui_kbd_fill(Gui * const me);
 static void gui_kbd_forget(Gui * const me);
 static void gui_kbd_secret(Gui * const me, bool on);
 static void gui_kbd_act(Gui * const me, kgui_kbd_ctl_t ctl);
+static void gui_kbd_answer(Gui * const me, kgui_kbd_result_t r);
+static void gui_kbd_long(Gui * const me, kgui_kbd_ctl_t ctl);
+static void gui_kbd_held(kgui_kbd_ctl_t ctl);
 static void gui_kbd_go(Gui * const me);
 static void gui_kbd_tapped(kgui_kbd_ctl_t ctl);
 static void gui_kbd_pad(kdrv_button_t b);
@@ -3677,18 +3721,16 @@ static void gui_kbd_press_focus(Gui * const me);
 static void gui_kbd_tick(Gui * const me);
 static void gui_kbd_wifi_state(Gui * const me, WifiStateEvt const * const w);
 static void gui_kbd_joined(Gui * const me);
-static void gui_kbd_failed(Gui * const me, const char *words);
+static void gui_kbd_failed(Gui * const me, const char *words, bool lost);
 static const char *gui_kbd_stage_name(uint8_t stage);
 #if CONFIG_KODEOS_CHANNEL
 static void gui_wifi_chan_switch(Gui * const me);
-static void gui_wifi_chan_text(Gui const * const me, char *out, size_t cap);
 static void gui_wifi_chan_row(Gui * const me);
-static uint32_t gui_wifi_chan_left_s(Gui const * const me);
-static void gui_wifi_chan_tick(Gui * const me);
 #endif
 #endif
 #if CONFIG_KODEOS_BLE
 static void gui_ble_fill(Gui * const me);
+static void gui_ble_devices(Gui * const me);
 static void gui_ble_act(Gui * const me, uint16_t tag);
 #endif
 static void gui_haptic_row(AutotestRowEvt const * const r);
@@ -3711,6 +3753,7 @@ static void gui_fade_drop(Gui * const me);
 static void gui_fade_tick(Gui * const me);
 static lv_obj_t *gui_ble_dot(Gui const * const me);
 static void gui_ble_blink(Gui * const me);
+static void gui_wish_lost_say(uint8_t wish, bool real);
 static void gui_wish_lost(Gui * const me);
 #if CONFIG_KODEOS_RADIO
 static void gui_radio_refused(const char *what);
@@ -3860,6 +3903,7 @@ enum {
 
 #define GUI_RAIL_LOST_MS    10000U  /**< A supply of the header whose switch nobody has answered by now did not switch. */
 #define GUI_WISH_LOST_MS    20000U  /**< A radio that has not answered by now: the circle goes back to what it says. */
+#define GUI_WISH_LOST_WORDS "Couldn't turn it on" /**< ...and the hint for one asked on that did not come up. */
 #define GUI_SCAN_PAINT_MS   330U    /**< New networks reach the rows no faster than this. */
 
 /** @brief A notice on its way to the face, and how it rides its reaction. */
@@ -5523,7 +5567,7 @@ static void gui_pair_show(Gui * const me, uint32_t passkey)
 /** @brief The pairing ended: say why, then take the sheet away. */
 static void gui_pair_done(Gui * const me, uint8_t outcome)
 {
-    const char *why = "Pairing failed";
+    const char *why = GUI_PAIR_NO_WORD;
 
     /* The passkey is spent whatever comes next: it does not stay in this AO,
      * not even when there is no card left to close. */
@@ -5542,9 +5586,6 @@ static void gui_pair_done(Gui * const me, uint8_t outcome)
     {
         case (uint8_t)KDRV_BLE_PAIR_OK:
             why = GUI_PAIR_OK_WORD;
-            break;
-        case (uint8_t)KDRV_BLE_PAIR_GONE:
-            why = "The other device disconnected";
             break;
         case (uint8_t)KDRV_BLE_PAIR_REJECTED:
             /* You closed it. The explanation is you, and a sheet that stayed
@@ -5567,7 +5608,8 @@ static void gui_pair_done(Gui * const me, uint8_t outcome)
          * takes its place because it answers the instruction that was
          * standing there. The fill reads pair_live for both. */
         gui_sheet_refill(me);
-        me->pair_hold  = true;
+        /* A pairing that failed waits for its OK. */
+        me->pair_hold  = ((uint8_t)KDRV_BLE_PAIR_OK == outcome);
         me->pair_until = khal_time_ms() + GUI_PAIR_HOLD_MS;
     }
 }
@@ -16966,7 +17008,7 @@ static void gui_test_take(Gui * const me)
         {
             GuiSheet kind = me->sheet;
 
-            if ( GUI_SHEET_KEYPAD == kind )
+            if ( (GUI_SHEET_KEYPAD == kind) || (GUI_SHEET_NET == kind) )
             {
                 GuiListPage const * const list = gui_sheet_list_page(me, kind);
 
@@ -21775,6 +21817,9 @@ static void gui_sheet_header_glyph(Gui const * const me, const void *glyph,
 static void gui_page_title_show(Gui * const me)
 {
     const char *title = NULL;
+#if CONFIG_KODEOS_WIFI
+    char        name[KGUI_WIFI_CUT_BYTES];
+#endif
 
     switch ( me->sheet )
     {
@@ -21792,6 +21837,14 @@ static void gui_page_title_show(Gui * const me)
         case GUI_SHEET_TEST:  { title = "Self-test"; break; }
         case GUI_SHEET_CHECKS: { title = "All checks"; break; }
         case GUI_SHEET_CHOICE: { title = gui_choice_title(me); break; }
+#if CONFIG_KODEOS_WIFI
+        case GUI_SHEET_NET: {
+            kgui_wifi_name_cut(name, sizeof(name), me->net_ssid, GUI_WIFI_TITLE_W, &gui_font_px,
+                               &kui_font_name);
+            title = name;
+            break;
+        }
+#endif
         default:              { break; }
     }
     if ( (NULL != title) && (NULL == me->page_title) )
@@ -22905,6 +22958,36 @@ static lv_obj_t *gui_page_row(Gui * const me, uint16_t tag, const char *name, co
         }
     }
     return row;
+}
+
+/**
+ * @brief Say with a row's disc whether what the row is about works, apart from
+ *        its switch.
+ *
+ * A switch that is on and a radio that does not work: the switch is the
+ * person's, the disc is the radio's.
+ *
+ * @param row The row (gui_page_row()); NULL does nothing.
+ * @param on  true for the blue of what works.
+ */
+static void gui_page_disc(lv_obj_t const *row, bool on)
+{
+    lv_obj_t * slot = NULL;
+
+    if ( NULL != row )
+    {
+        slot = lv_obj_find_by_name(row, "slot");
+    }
+    if ( NULL != slot )
+    {
+        lv_color_t col = KUI_COLOR_TEXT_MUTED;
+
+        if ( on )
+        {
+            col = KUI_COLOR_ACCENT;
+        }
+        lv_obj_set_style_bg_color(slot, col, LV_PART_MAIN);
+    }
 }
 
 /**
@@ -24132,8 +24215,8 @@ static void gui_edge_tick(Gui * const me, uint32_t now)
  * @brief Write the pairing screen: the code under Bluetooth's glyph with the
  *        edge turning, or the outcome with the edge closed or cut.
  *
- * The code and a pairing that worked have no button; one that did not has OK.
- * Closing the card refuses a live passkey (gui_pair_yield()).
+ * The code has Close, which refuses the pairing (gui_pair_yield()); a pairing
+ * that did not work has OK and waits for it; one that worked has no button.
  *
  * @param me The AO.
  */
@@ -24153,6 +24236,7 @@ static void gui_pair_fill(Gui * const me)
                        me->pair_code, &me->pair_code[3]);
         kgui_sys_code(&me->sys, shown);
         kgui_sys_text(&me->sys, GUI_PAIR_TEXT_Y, KGUI_SYS_ROOM_NONE, NULL, "Type this code", "on the other device");
+        gui_sheet_action(me, GUI_PAIR_CLOSE, GUI_ACT_NEUTRAL);
         kgui_ring_spin(&me->glass, khal_time_ms());
     }
     else if ( (NULL != me->pair_why) && (strcmp(me->pair_why, GUI_PAIR_OK_WORD) == 0) )
@@ -24162,7 +24246,7 @@ static void gui_pair_fill(Gui * const me)
     }
     else
     {
-        gui_tell_card(me, GUI_PAIR_NO_WORD, me->pair_why);
+        gui_tell_card(me, GUI_PAIR_NO_WORD, GUI_PAIR_NO_LINE);
     }
 }
 #endif
@@ -24199,6 +24283,12 @@ static void gui_sheet_fill(Gui * const me)
             /* Without the service there is no control to open this from -
              * gui_settings_act() carries the same guard - so a card with no
              * rows here is unreachable rather than wrong. */
+            break;
+        }
+        case GUI_SHEET_NET: {
+#if CONFIG_KODEOS_WIFI
+            gui_net_fill(me);
+#endif
             break;
         }
         case GUI_SHEET_BLE: {
@@ -24593,6 +24683,13 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             if ( 0 == step )
             {
                 gui_wifi_act(me, idx);
+            }
+            break;
+        }
+        case GUI_SHEET_NET: {
+            if ( 0 == step )
+            {
+                gui_net_act(me, tag);
             }
             break;
         }
@@ -25191,35 +25288,18 @@ static bool gui_wifi_listed(Gui const * const me, const char *ssid)
 #endif /* CONFIG_KODEOS_WIFI */
 
 #if CONFIG_KODEOS_WIFI || CONFIG_KODEOS_BLE
-/**
- * @brief A radio's row's words, with what the link to the radio chip last
- *        said (kgui_radio_words()).
- * @param me           The AO.
- * @param on           The person's switch.
- * @param linked       On a network (Wi-Fi only).
- * @param reconnecting Getting back on one (Wi-Fi only).
- * @return The words, or NULL for the network's name.
- */
-static const char *gui_radio_words(Gui const * const me, bool on, bool linked,
-                                   bool reconnecting)
-{
-    kgui_radio_view_t const v = { on, linked, reconnecting,
-                                  me->radio_relinking, me->radio_gave_up };
-
-    return kgui_radio_words(&v);
-}
 #endif
 
 #if CONFIG_KODEOS_WIFI
 /**
  * @brief The Wi-Fi sheet: the switch, then the networks.
  *
- * ONE LIST IN TWO RUNS, most useful first: what the board is on, then what
- * is in the room. A network the board remembers has no run of its own: in
- * range, AO_Radio joins it by itself, and its row in the room's run joins it
- * with the stored password, with no keypad. The page has no title and no
- * button to search: it looks by itself on entering and then as
- * gui_wifi_scan_due() says.
+ * ONE LIST, most useful first: what the board is on and the Kode channel that
+ * rides on it, the remembered networks in range, the others in the room, the
+ * ones the board cannot join, and at the end the remembered ones that are far.
+ * A network the board remembers is joined from its row with the stored
+ * password, with no keypad. The page has no button to search: it looks by
+ * itself on entering and then as gui_wifi_scan_due() says.
  *
  * The switch is row 0 whatever else is true, pinned to the top while the
  * networks scroll under it (gui_sheet_pin_first()), because a reader who
@@ -25231,185 +25311,345 @@ static const char *gui_radio_words(Gui const * const me, bool on, bool linked,
  */
 static void gui_wifi_fill(Gui * const me)
 {
-    GuiSetLook const look = gui_set_look((uint8_t)GUI_SET_WIFI);
-    const char *sub;
+    GuiSetLook const        look  = gui_set_look((uint8_t)GUI_SET_WIFI);
+    kgui_radio_view_t const v     = { me->wifi_on, me->wifi_linked, me->wifi_reconnecting,
+                                      me->radio_relinking, me->radio_gave_up };
+    uint8_t                 heard = 0U;
 
-    /* The header's subtitle is honest here in a way it cannot be on a level
-     * sheet: every change this sheet is a view of rebuilds the rows, and a
-     * rebuild rewrites the header with them. */
-    sub = gui_radio_words(me, me->wifi_on, me->wifi_linked, me->wifi_reconnecting);
-    if ( NULL == sub )
+    /* What the rows are made of, for their presses: the round goes on moving
+     * the list under them. A network with no name is one that hides it, which
+     * is what the last row is for. */
+    for ( uint8_t i = 0U; i < me->scan_n; ++i )
     {
-        sub = me->wifi_ssid;
+        (void)memcpy(me->scan_shown[i], me->scan_ssid[i], sizeof(me->scan_shown[0]));
+        me->scan_shown_auth[i] = me->scan_auth[i];
+        me->scan_shown_rssi[i] = me->scan_rssi[i];
+        if ( '\0' != me->scan_ssid[i][0] )
+        {
+            ++heard;
+        }
     }
-    /* The disc and the switch row wear what the circle wears: Kody blue while
-     * the radio is on, and while it is off the page's own dark. */
-    lv_color_t disc = KUI_COLOR_TEXT;
-    lv_color_t row  = KUI_COLOR_OFF;
+    me->scan_shown_n = me->scan_n;
 
-    if ( me->wifi_on )
-    {
-        disc = look.col;
-        row  = look.col;
-    }
-    gui_sheet_header(me, look.glyph, disc, "", sub);
+    /* It puts the page's title up. */
+    gui_sheet_header(me, look.glyph, KUI_COLOR_TEXT, "", "");
 
-    /* No header over the page (no titles at the top): the
-     * switch, pinned first, says what the radio is doing - off, on, or the
-     * network it is on. */
-    lv_obj_t * const sw = gui_sheet_row(me, "Wi-Fi", sub, row, look.glyph, NULL);
+    lv_obj_t * const sw = gui_page_row(me, (uint16_t)GUI_TAG_WIFI_SWITCH, "Wi-Fi",
+                                       kgui_wifi_switch_words(&v, me->scan_answered, heard),
+                                       look.glyph, KGUI_PAGEROW_SWITCH, me->wifi_on);
+
     if ( NULL == sw )
     {
         return;
     }
-    me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_WIFI_SWITCH;
     if ( !me->wifi_on )
     {
-        gui_sheet_caption(me, "Turn it on to see\nthe networks near you");
+        gui_sheet_caption(me, "Turn it on to see the\nnetworks near you");
         return;
     }
     if ( me->radio_gave_up )
     {
         /* Nothing the list could show would work. */
-        gui_sheet_caption(me, "Wi-Fi stopped.\nTurn it off and on,\nor restart your Dot");
+        gui_page_disc(sw, false);
+        gui_sheet_caption(me, "Turn it off and on, or\nrestart your Kode Dot");
         return;
     }
 
     /* 1. What the board is on. The check, not the lock: this one is done. */
     if ( me->wifi_linked )
     {
-        if ( gui_sheet_row(me, me->wifi_ssid, gui_wifi_link_words(me), look.col,
-                          &kui_glyph_check, NULL) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_WIFI_LINKED;
-        }
-#if CONFIG_KODEOS_CHANNEL
-        /* Right under it: the Kode channel rides on this network, so it is
-         * the next thing a reader who looks at the network asks. Hidden with
-         * the network - a channel that cannot exist is not worth a row. The
-         * check marks it joined and the neutral dot says "not yet", which is
-         * all colour is allowed to say here. */
-        {
-            char c[GUI_CHAN_TEXT_MAX];
-            lv_color_t col = KUI_COLOR_SURFACE;
-            const void *glyph = &kui_glyph_info;
+        char name[KGUI_WIFI_CUT_BYTES];
 
-            if ( (uint8_t)CHAN_UP == me->chan_state )
-            {
-                col   = look.col;
-                glyph = &kui_glyph_check;
-            }
-            gui_wifi_chan_text(me, c, sizeof(c));
-            if ( gui_sheet_row(me, "Kode online", c, col, glyph, NULL) != NULL )
-            {
-                me->sheet_tag[me->sheet_n - 1U] =
-                    (uint16_t)GUI_TAG_WIFI_CHANNEL;
-            }
+        kgui_wifi_name_cut(name, sizeof(name), me->wifi_ssid, GUI_WIFI_LINKED_W, &gui_font_px,
+                           &kui_font_title);
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_WIFI_LINKED, name, gui_wifi_link_words(me),
+                           &kui_glyph_check_30, KGUI_PAGEROW_OPEN, true);
+#if CONFIG_KODEOS_CHANNEL
+        /* Right under it: the Kode channel rides on this network. Hidden with
+         * the network - a channel that cannot exist is not worth a row. The
+         * switch is the person's, and the blue check is the channel's. */
+        bool const  up    = ((uint8_t)CHAN_UP == me->chan_state);
+        const void *glyph = &kui_glyph_info_30;
+
+        if ( up )
+        {
+            glyph = &kui_glyph_check_30;
         }
+        gui_page_disc(gui_page_row(me, (uint16_t)GUI_TAG_WIFI_CHANNEL, GUI_CHAN_NAME,
+                                   kgui_wifi_chan_words(me->chan_state, me->chan_nowhere), glyph,
+                                   KGUI_PAGEROW_SWITCH, kgui_wifi_chan_on(me->chan_state)),
+                      up);
 #endif
     }
 
-    /* 2. What it remembers, in the store's order - most recently used
-     *    first, which is the order somebody would pick them in - saying
-     *    which are in range. */
-    for ( uint8_t i = 0U;
-         (i < me->saved_n) && ((uint8_t)(GUI_SHEET_ROWS_MAX - 1U) > me->sheet_n);
-         ++i )
+    /* 2. What it remembers and hears, in the store's order - most recently
+     *    used first, which is the order somebody would pick them in - with
+     *    the one it is joining, heard or not. */
+    for ( uint8_t i = 0U; i < me->saved_n; ++i )
     {
-        if ( gui_wifi_listed(me, me->saved_ssid[i]) )
-        {
-            continue;   /* it already has the row above */
-        }
-        int8_t const heard = gui_wifi_heard(me, me->saved_ssid[i]);
-        kgui_net_t   net   = KGUI_NET_SAVED_NEAR;
+        int8_t const rssi = gui_wifi_heard(me, me->saved_ssid[i]);
 
-        if ( (int8_t)KGUI_WIFI_RSSI_NONE == heard )
+        if ( (!gui_wifi_listed(me, me->saved_ssid[i]))
+             && (((int8_t)KGUI_WIFI_RSSI_NONE != rssi) || gui_wifi_row_joining(me, me->saved_ssid[i])) )
         {
-            net = KGUI_NET_SAVED;
+            gui_wifi_net_row(me, (uint16_t)((uint16_t)GUI_TAG_WIFI_SAVED + (uint16_t)i),
+                             me->saved_ssid[i], KGUI_NET_SAVED_NEAR, rssi);
         }
-        const char *words = kgui_wifi_net_words(net, kgui_wifi_weak(false, heard));
+    }
 
-        if ( gui_wifi_row_joining(me, me->saved_ssid[i]) )
+    /* 3. What is in the room, minus the networks already above: first the
+     *    ones the board can join, then the ones it cannot. */
+    for ( uint8_t run = 0U; 2U > run; ++run )
+    {
+        for ( uint8_t i = 0U; i < me->scan_n; ++i )
         {
-            words = GUI_WIFI_JOINING;
+            kgui_net_t const net    = kgui_wifi_net_of_auth(me->scan_auth[i]);
+            bool const       second = (KGUI_NET_ENTERPRISE == net);
+
+            if ( ('\0' != me->scan_ssid[i][0]) && (second == (1U == run))
+                 && (!gui_wifi_listed(me, me->scan_ssid[i]))
+                 && (!gui_wifi_saved(me, me->scan_ssid[i])) )
+            {
+                gui_wifi_net_row(me, (uint16_t)((uint16_t)GUI_TAG_WIFI_SCAN + (uint16_t)i),
+                                 me->scan_ssid[i], net, me->scan_rssi[i]);
+            }
         }
-        lv_obj_t * const pill = gui_sheet_row(me, me->saved_ssid[i], words, KUI_COLOR_SURFACE,
-                                              &kui_glyph_lock, NULL);
+    }
 
-        if ( NULL != pill )
+    /* 4. What it remembers and does not hear. */
+    for ( uint8_t i = 0U; i < me->saved_n; ++i )
+    {
+        if ( (!gui_wifi_listed(me, me->saved_ssid[i]))
+             && ((int8_t)KGUI_WIFI_RSSI_NONE == gui_wifi_heard(me, me->saved_ssid[i]))
+             && (!gui_wifi_row_joining(me, me->saved_ssid[i])) )
         {
-            me->sheet_tag[me->sheet_n - 1U] =
-                (uint16_t)((uint16_t)GUI_TAG_WIFI_SAVED + (uint16_t)i);
+            gui_wifi_net_row(me, (uint16_t)((uint16_t)GUI_TAG_WIFI_SAVED + (uint16_t)i),
+                             me->saved_ssid[i], KGUI_NET_SAVED, (int8_t)KGUI_WIFI_RSSI_NONE);
+        }
+    }
+
+    /* 5. The network that does not say its name: its name is typed, and then
+     *    its password. The last row, whatever the room holds. */
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_WIFI_HIDDEN, GUI_KBD_HIDDEN, NULL,
+                          GUI_ACT_SECONDARY);
+}
+
+/**
+ * @brief How wide a text is in a font of the kit, for kgui_wifi_name_cut().
+ *
+ * @param text The text.
+ * @param ctx  The font.
+ * @return Its width, in pixels.
+ */
+static int32_t gui_font_px(const char *text, const void *ctx)
+{
+    lv_point_t said;
+
+    lv_text_get_size(&said, text, (const lv_font_t *)ctx, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return said.x;
+}
+
+/**
+ * @brief Add the row of a network the board is not on.
+ *
+ * A lock on its disc is a network whose password nobody has given this board.
+ * The row of a join that is out says so, and the one of the last join that
+ * failed says that in red. The page's last place is the last row's.
+ *
+ * @param me   The AO.
+ * @param tag  What the row is about, GUI_TAG_WIFI_SAVED or GUI_TAG_WIFI_SCAN
+ *             and its index.
+ * @param ssid The network.
+ * @param net  What it is.
+ * @param rssi How it is heard, dBm; KGUI_WIFI_RSSI_NONE when it is not.
+ */
+static void gui_wifi_net_row(Gui * const me, uint16_t tag, const char *ssid, kgui_net_t net,
+                             int8_t rssi)
+{
+    char        name[KGUI_WIFI_CUT_BYTES];
+    const char *words  = kgui_wifi_net_words(net, kgui_wifi_weak(false, rssi));
+    const void *glyph  = &kui_glyph_wifi_30;
+    bool        failed = false;
+
+    if ( (uint8_t)(GUI_SHEET_ROWS_MAX - 1U) <= me->sheet_n )
+    {
+        return;
+    }
+    if ( (KGUI_NET_SECURED == net) || (KGUI_NET_ENTERPRISE == net) )
+    {
+        glyph = &kui_glyph_lock_30;
+    }
+    if ( gui_wifi_row_joining(me, ssid) )
+    {
+        words = GUI_WIFI_JOINING;
+    }
+    else if ( ('\0' != me->row_fail_ssid[0]) && (strcmp(me->row_fail_ssid, ssid) == 0) )
+    {
+        words  = GUI_KBD_REFUSED;
+        failed = true;
+    }
+    else
+    {
+        /* What the network is. */
+    }
+    kgui_wifi_name_cut(name, sizeof(name), ssid, GUI_WIFI_NAME_W, &gui_font_px, &kui_font_title);
+
+    lv_obj_t * const row = gui_sheet_row(me, name, words, KUI_COLOR_SURFACE, glyph, NULL);
+
+    if ( NULL != row )
+    {
+        me->sheet_tag[me->sheet_n - 1U] = tag;
+        if ( (KGUI_NET_SAVED == net) || (KGUI_NET_SAVED_NEAR == net) )
+        {
             /* A finger held on it asks whether to forget the network
              * (gui_long_press_tick()). */
-            (void)lv_obj_add_event_cb(pill, &on_wifi_saved_pressed, LV_EVENT_PRESSED, NULL);
+            (void)lv_obj_add_event_cb(row, &on_wifi_saved_pressed, LV_EVENT_PRESSED, NULL);
+        }
+        if ( failed )
+        {
+            lv_obj_t * const sub = lv_obj_find_by_name(row, "sub");
+
+            if ( NULL != sub )
+            {
+                lv_obj_set_style_text_color(sub, KUI_COLOR_DANGER, LV_PART_MAIN);
+            }
         }
     }
+}
 
-    /* 3. What is in the room, minus the networks already above. A network
-     *    with no name is one that hides it: there is nothing to show and
-     *    nothing a press could do with it - which is what the row after the
-     *    list is for, so the list leaves it its place. */
-    for ( uint8_t i = 0U;
-         (i < me->scan_n) && ((uint8_t)(GUI_SHEET_ROWS_MAX - 1U) > me->sheet_n);
-         ++i )
+/**
+ * @brief Put the networks heard in order, strongest first.
+ *
+ * As the page opens and at no other time: while it is up a row stays where it
+ * is, so a finger on its way to one finds it there.
+ *
+ * @param me The AO.
+ */
+static void gui_wifi_scan_sort(Gui * const me)
+{
+    for ( uint8_t i = 1U; i < me->scan_n; ++i )
     {
-        bool const open = (0U == me->scan_auth[i]);
+        for ( uint8_t k = i; (0U < k) && (me->scan_rssi[k - 1U] < me->scan_rssi[k]); --k )
+        {
+            char          ssid[GUI_SSID_BYTES];
+            int8_t const  rssi = me->scan_rssi[k];
+            uint8_t const auth = me->scan_auth[k];
+            bool const    seen = me->scan_seen[k];
+            uint8_t const miss = me->scan_miss[k];
 
-        if ( ('\0' == me->scan_ssid[i][0])
-            || gui_wifi_listed(me, me->scan_ssid[i])
-            || gui_wifi_saved(me, me->scan_ssid[i]) )
-        {
-            continue;
-        }
-        kgui_net_t  net   = KGUI_NET_SECURED;
-        const void *glyph = &kui_glyph_lock;
-
-        if ( open )
-        {
-            net   = KGUI_NET_OPEN;
-            glyph = NULL;
-        }
-        const char *words = kgui_wifi_net_words(net, kgui_wifi_weak(false, me->scan_rssi[i]));
-
-        if ( gui_wifi_row_joining(me, me->scan_ssid[i]) )
-        {
-            words = GUI_WIFI_JOINING;
-        }
-        if ( gui_sheet_row(me, me->scan_ssid[i], words, KUI_COLOR_SURFACE, glyph,
-                          NULL) != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] =
-                (uint16_t)((uint16_t)GUI_TAG_WIFI_SCAN + (uint16_t)i);
-        }
-        /* What this row says, for its press: the round goes on moving the
-         * list under it. */
-        (void)memcpy(me->scan_shown[i], me->scan_ssid[i], sizeof(me->scan_shown[0]));
-        me->scan_shown_auth[i] = me->scan_auth[i];
-        me->scan_shown_rssi[i] = me->scan_rssi[i];
-        me->scan_shown_n       = (uint8_t)(i + 1U);
-    }
-
-    if ( (GUI_WIFI_FIXED_ROWS >= me->sheet_n) && (0U == me->scan_n) )
-    {
-        /* Only after a sweep that reached its end heard nothing: before one
-         * has, or while a new one runs, nothing is known yet. */
-        if ( me->scan_out || !me->scan_answered )
-        {
-            gui_sheet_caption(me, "Looking for networks...");
-        }
-        else
-        {
-            gui_sheet_caption(me, "No networks found");
+            (void)memcpy(ssid, me->scan_ssid[k], sizeof(ssid));
+            (void)memcpy(me->scan_ssid[k], me->scan_ssid[k - 1U], sizeof(ssid));
+            (void)memcpy(me->scan_ssid[k - 1U], ssid, sizeof(ssid));
+            me->scan_rssi[k]      = me->scan_rssi[k - 1U];
+            me->scan_rssi[k - 1U] = rssi;
+            me->scan_auth[k]      = me->scan_auth[k - 1U];
+            me->scan_auth[k - 1U] = auth;
+            me->scan_seen[k]      = me->scan_seen[k - 1U];
+            me->scan_seen[k - 1U] = seen;
+            me->scan_miss[k]      = me->scan_miss[k - 1U];
+            me->scan_miss[k - 1U] = miss;
         }
     }
+}
 
-    /* 4. The network that does not say its name: its name is typed, and then
-     *    its password. The last row, whatever the room holds. */
-    if ( gui_sheet_row(me, GUI_KBD_HIDDEN, GUI_KBD_HIDDEN_SUB,
-                      KUI_COLOR_SURFACE, &kui_glyph_wifi, NULL) != NULL )
+/**
+ * @brief How the network the board is on is doing, on its own page.
+ *
+ * @param me The AO.
+ * @return "No internet", "Weak signal" or "Good signal".
+ */
+static const char *gui_net_words(Gui const * const me)
+{
+    const char *how = "Good signal";
+
+    if ( me->wifi_weak )
     {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_WIFI_HIDDEN;
+        how = "Weak signal";
+    }
+#if CONFIG_KODEOS_CHANNEL
+    if ( me->chan_nowhere )
+    {
+        how = "No internet";
+    }
+#endif
+    return how;
+}
+
+/**
+ * @brief The page of the network the board is on: how it is doing, and the two
+ *        ways to stop being on it.
+ *
+ * @param me The AO.
+ */
+static void gui_net_fill(Gui * const me)
+{
+    /* It puts the page's title up. */
+    gui_sheet_header(me, &kui_glyph_wifi, KUI_COLOR_TEXT, "", "");
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_NET_STATE, "Connected", gui_net_words(me),
+                       &kui_glyph_wifi_30, KGUI_PAGEROW_READ, true);
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_NET_LEAVE, "Disconnect", NULL, GUI_ACT_SECONDARY);
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_NET_FORGET, GUI_FORGET_ACT, NULL, GUI_ACT_DANGER);
+}
+
+/**
+ * @brief The top button, or a tap, on a row of the page of the network in use.
+ *
+ * Disconnect goes back to the Wi-Fi page, whose row says how the leave goes.
+ * Forget asks first.
+ *
+ * @param me  The AO.
+ * @param tag What the row is about.
+ */
+static void gui_net_act(Gui * const me, uint16_t tag)
+{
+    if ( me->net_left )
+    {
+        /* The page is on its way back already. */
+    }
+    else if ( (uint16_t)GUI_TAG_NET_LEAVE == tag )
+    {
+        gui_wifi_leave(me);
+        if ( (uint8_t)GUI_LEAVE_NONE != me->leave )
+        {
+            gui_net_close(me);
+        }
+    }
+    else if ( (uint16_t)GUI_TAG_NET_FORGET == tag )
+    {
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        gui_wifi_forget_ask(me, me->net_ssid);
+    }
+    else
+    {
+        /* How the network is doing is only read. */
+    }
+}
+
+/**
+ * @brief Whether the board is no longer on the network its page is about.
+ *
+ * @param me The AO.
+ * @return true when that page has nothing left to say.
+ */
+static bool gui_net_stale(Gui const * const me)
+{
+    return (!me->wifi_on) || (!me->wifi_linked) || (strcmp(me->net_ssid, me->wifi_ssid) != 0);
+}
+
+/**
+ * @brief Go back from the page of the network in use to the Wi-Fi page.
+ *
+ * Asked once however many things ask for it: a second close would take the
+ * Wi-Fi page away.
+ *
+ * @param me The AO, that page its card.
+ */
+static void gui_net_close(Gui * const me)
+{
+    if ( !me->net_left )
+    {
+        me->net_left = true;
+        gui_sheet_close(me);
     }
 }
 
@@ -25463,7 +25703,15 @@ static void gui_wifi_act(Gui * const me, uint8_t idx)
         {
             return;
         }
-        if ( (0U != me->scan_shown_auth[i]) && !gui_wifi_saved(me, me->scan_shown[i]) )
+        kgui_net_t const net = kgui_wifi_net_of_auth(me->scan_shown_auth[i]);
+
+        if ( KGUI_NET_ENTERPRISE == net )
+        {
+            /* It asks for a user, which the board has no way to give: the
+             * row says it is not supported. */
+            (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        }
+        else if ( (KGUI_NET_SECURED == net) && !gui_wifi_saved(me, me->scan_shown[i]) )
         {
             /* A network with a password nobody has given this board: the
              * keypad asks for it. */
@@ -25496,8 +25744,10 @@ static void gui_wifi_act(Gui * const me, uint8_t idx)
     }
     else if ( (uint16_t)GUI_TAG_WIFI_LINKED == tag )
     {
-        /* The network this board is on: the press leaves it. */
-        gui_wifi_leave(me);
+        /* The network this board is on has a page of its own. */
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        (void)snprintf(me->net_ssid, sizeof(me->net_ssid), "%s", me->wifi_ssid);
+        gui_sheet_open_kind(me, GUI_SHEET_NET);
     }
 #if CONFIG_KODEOS_CHANNEL
     else if ( (uint16_t)GUI_TAG_WIFI_CHANNEL == tag )
@@ -25513,7 +25763,7 @@ static void gui_wifi_act(Gui * const me, uint8_t idx)
 }
 
 /**
- * @brief The top button on the row of the network the board is on: leave it.
+ * @brief Disconnect, on the page of the network the board is on: leave it.
  *
  * Leaving is not forgetting: the network stays remembered, its row says Saved
  * and a press on it joins again. The radio goes back on no network by itself
@@ -25613,10 +25863,9 @@ static void gui_wifi_leave_tick(Gui * const me)
  * The one destructive thing this sheet can do, and the hold is what keeps it
  * away from the press that joins - the same separation the launcher's
  * top button already lives by. Only a saved row can be forgotten: the others
- * were never remembered, and the one in use is answered by leaving rather
- * than by erasing the password that got us here. The hold only asks: the
- * network is forgotten when the question's Forget is pressed
- * (gui_forget_go()), and its name is kept here because the list moves.
+ * were never remembered, and the one in use has its Forget on its own page.
+ * The hold only asks: the network is forgotten when the question's Forget is
+ * pressed (gui_forget_go()).
  *
  * @param me  The AO.
  * @param idx The row the ring is on.
@@ -25641,10 +25890,23 @@ static void gui_wifi_forget(Gui * const me, uint8_t idx)
     {
         return;     /* the listing moved under the row; forget nothing */
     }
-    me->forget_ble = false;
-    (void)snprintf(me->forget_name, sizeof(me->forget_name), "%s", me->saved_ssid[i]);
-    KLOG_I(TAG, "forget '%s'? asked", me->forget_name);
     (void)kgui_haptic_play(KGUI_HAPTIC_MARK);
+    gui_wifi_forget_ask(me, me->saved_ssid[i]);
+}
+
+/**
+ * @brief Ask whether to forget a network.
+ *
+ * Its name is kept for the answer: the list it came from moves.
+ *
+ * @param me   The AO.
+ * @param ssid The network.
+ */
+static void gui_wifi_forget_ask(Gui * const me, const char *ssid)
+{
+    me->forget_ble = false;
+    (void)snprintf(me->forget_name, sizeof(me->forget_name), "%s", ssid);
+    KLOG_I(TAG, "forget '%s'? asked", me->forget_name);
     gui_sheet_open_kind(me, GUI_SHEET_FORGET);
 }
 
@@ -25693,15 +25955,22 @@ static int8_t gui_wifi_heard(Gui const * const me, const char *ssid)
 }
 
 /**
- * @brief Whether the join a row asked for is out, and is @p ssid's.
+ * @brief Whether @p ssid is being joined now: a row asked for it, or the radio
+ *        is getting back on it by itself.
  *
  * @param me   The AO.
  * @param ssid A network.
- * @return true while that network's row waits for its join's answer.
+ * @return true while its join is under way.
  */
 static bool gui_wifi_row_joining(Gui const * const me, const char *ssid)
 {
-    return ('\0' != me->row_join_ssid[0]) && (strcmp(me->row_join_ssid, ssid) == 0);
+    const char *joining = me->row_join_ssid;
+
+    if ( ('\0' == joining[0]) && me->wifi_reconnecting )
+    {
+        joining = me->wifi_ssid;
+    }
+    return ('\0' != joining[0]) && (strcmp(joining, ssid) == 0);
 }
 
 /**
@@ -25728,6 +25997,7 @@ static void gui_wifi_row_join(Gui * const me, uint8_t idx, const char *ssid, int
     {
         (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
         (void)snprintf(me->row_join_ssid, sizeof(me->row_join_ssid), "%s", ssid);
+        me->row_fail_ssid[0] = '\0';
         me->row_join_ms   = khal_time_ms();
         me->row_join_rssi = rssi;
         me->row_join_door = me->sheet_tag[idx];
@@ -25748,11 +26018,11 @@ static void gui_wifi_row_join(Gui * const me, uint8_t idx, const char *ssid, int
 /**
  * @brief The join a row asked for has ended: say how.
  *
- * Joined is said on the hint line, and the rows put the network where the one
- * the board is on stands. A failure is said in red, in
- * kgui_wifi_fail_words()'s words. When it is the password's doing, the one the
- * board keeps no longer opens the network: the keypad comes up for it, its
- * name in place, to take the new one.
+ * Joined needs no word: the rows put the network where the one the board is on
+ * stands. A failure stays written on the network's row. When it is the
+ * password's doing, the one the board keeps no longer opens the network: the
+ * keypad comes up for it, its name in place, to take the new one, and the hint
+ * says why.
  *
  * @param me   The AO, the Wi-Fi page its card.
  * @param how  How it ended; never KGUI_JOIN_OUT.
@@ -25767,7 +26037,6 @@ static void gui_wifi_row_join_end(Gui * const me, kgui_join_t how, uint8_t fail)
     if ( KGUI_JOIN_MADE == how )
     {
         KLOG_I(TAG, "joined '%s'", ssid);
-        kgui_hint(GUI_KBD_JOINED);
     }
     else
     {
@@ -25783,8 +26052,12 @@ static void gui_wifi_row_join_end(Gui * const me, kgui_join_t how, uint8_t fail)
         if ( password )
         {
             gui_kbd_begin(me, ssid, false, me->row_join_rssi, me->row_join_door);
+            kgui_hint_alert(words);
         }
-        kgui_hint_alert(words);
+        else
+        {
+            (void)snprintf(me->row_fail_ssid, sizeof(me->row_fail_ssid), "%s", ssid);
+        }
     }
 }
 
@@ -25894,35 +26167,74 @@ static void gui_kbd_begin(Gui * const me, const char *ssid, bool hidden,
 }
 
 /**
- * @brief Tell the keypad what its errand is now: an empty field, and the title,
- *        the words and the cap that go with the stage.
+ * @brief Tell the keypad what its errand is now: the title, the words and the
+ *        cap that go with the stage, and what the field starts with.
  *
- * @param me The AO.
+ * A text that was parked goes on instead (kgui_keyboard_park()).
+ *
+ * @param me   The AO.
+ * @param text What the field starts with; NULL for an empty one.
  */
-static void gui_kbd_apply(Gui const * const me)
+static void gui_kbd_apply(Gui const * const me, const char *text)
 {
     kgui_kbd_spec_t spec;
 
+    spec.text = text;
     if ( (uint8_t)GUI_KBD_NAME == me->kbd_stage )
     {
-        spec.title       = GUI_KBD_HIDDEN;
         spec.placeholder = GUI_KBD_NETWORK_NAME;
         spec.go          = GUI_KBD_NEXT;
         spec.cap         = (uint8_t)KUI_MULTITAP_SSID_MAX;
         spec.secret      = false;
         spec.min         = 1U;
+        spec.empty_ok    = false;
     }
     else
     {
-        spec.title       = me->kbd_ssid;
         spec.placeholder = GUI_KBD_PASSWORD;
         spec.go          = GUI_KBD_JOIN;
         spec.cap         = (uint8_t)KUI_MULTITAP_TEXT_MAX;
         spec.secret      = true;
-        /* WPA2 and WPA3 ask 8 at the least; an open hidden network none. */
-        spec.min         = me->kbd_secured ? GUI_KBD_PASS_MIN : 0U;
+        /* WPA2 and WPA3 ask 8 at the least. A network whose name was typed
+         * may be open: nothing at all is an answer too. */
+        spec.min         = GUI_KBD_PASS_MIN;
+        spec.empty_ok    = !me->kbd_secured;
+        if ( spec.empty_ok )
+        {
+            spec.placeholder = GUI_KBD_PASS_ANY;
+        }
     }
     kgui_keyboard_set(&spec, khal_time_ms());
+}
+
+/**
+ * @brief The keypad's title, with the arrow back: the network, or Other
+ *        network until its name is in.
+ *
+ * @param me The AO, the keypad its card.
+ */
+static void gui_kbd_title(Gui * const me)
+{
+    char title[KGUI_WIFI_CUT_BYTES];
+
+    if ( NULL == me->page_title )
+    {
+        me->page_title = kgui_backbar_make(me->sheet_card, &on_page_title_clicked);
+    }
+    if ( NULL != me->page_title )
+    {
+        lv_obj_set_ignore_layout(me->page_title, true);
+        if ( (uint8_t)GUI_KBD_NAME == me->kbd_stage )
+        {
+            (void)snprintf(title, sizeof(title), "%s", GUI_KBD_HIDDEN);
+        }
+        else
+        {
+            kgui_wifi_name_cut(title, sizeof(title), me->kbd_ssid, GUI_WIFI_TITLE_W, &gui_font_px,
+                               &kui_font_name);
+        }
+        kgui_backbar_set(me->page_title, title);
+    }
 }
 
 /**
@@ -25948,21 +26260,27 @@ static void gui_kbd_fill(Gui * const me)
         }
         if ( NULL != handle )
         {
-            /* Nothing over the field: no handle, no title.
-             * BOT and a drag from the top band still close the card. */
+            /* The arrow and the title stand where the handle would. BOT and a
+             * drag from the top band close the card as they do any other. */
             lv_obj_set_hidden(handle, true);
         }
-        if ( !kgui_keyboard_is_open() )
+        me->kbd_back = false;
+        gui_kbd_title(me);
+
+        bool const stood = kgui_keyboard_is_open();
+
+        if ( !kgui_keyboard_open(me->sheet_card, &gui_kbd_tapped, &gui_kbd_held) )
         {
-            if ( kgui_keyboard_open(me->sheet_card, &gui_kbd_tapped) )
-            {
-                gui_kbd_apply(me);
-            }
-            else
-            {
-                KLOG_E(TAG, "no room in LVGL's pool for the keypad");
-                gui_sheet_close(me);
-            }
+            KLOG_E(TAG, "no room in LVGL's pool for the keypad");
+            gui_sheet_close(me);
+        }
+        else if ( !stood )
+        {
+            gui_kbd_apply(me, NULL);
+        }
+        else
+        {
+            /* It goes on with what it had. */
         }
         if ( kgui_keyboard_is_open() )
         {
@@ -25976,7 +26294,9 @@ static void gui_kbd_fill(Gui * const me)
  *
  * Every road away from the keypad passes through here: the card turning back
  * into the Wi-Fi page (gui_sheet_kind_take()) and the card leaving the glass
- * (the sheet state's exit). The pad's hold on the log ends with it
+ * (the sheet state's exit). A system card that covers it is the one exception
+ * (gui_kbd_park()), and this is then called if the keypad is not to come back
+ * (gui_kbd_unpark()). The pad's hold on the log ends with it
  * (gui_kbd_secret()). The objects stay until the next card is written
  * (gui_sheet_clear()), so a card that slides away is not blank.
  *
@@ -25995,8 +26315,82 @@ static void gui_kbd_forget(Gui * const me)
     }
     kgui_keyboard_wipe();
     gui_kbd_secret(me, false);
+    me->kbd_back    = false;
     me->kbd_stage   = (uint8_t)GUI_KBD_NONE;
     me->kbd_ssid[0] = '\0';
+}
+
+/**
+ * @brief A system card covers the keypad: what was typed waits under it.
+ *
+ * The errand stays as it was; a join that was out ends with nobody to hear it,
+ * so the keypad comes back to its password. The text is kept in
+ * kgui_keyboard.c alone.
+ *
+ * @param me The AO, the keypad its card.
+ */
+static void gui_kbd_park(Gui * const me)
+{
+    lv_obj_t * const handle = lv_obj_find_by_name(me->sheet_card, "handle");
+
+    if ( NULL != handle )
+    {
+        lv_obj_set_hidden(handle, false);   /* the next card has its own */
+    }
+    if ( (uint8_t)GUI_KBD_JOINING == me->kbd_stage )
+    {
+        me->kbd_stage = (uint8_t)GUI_KBD_PASS;
+    }
+    me->kbd_back = false;
+    kgui_keyboard_park();
+}
+
+/**
+ * @brief The keypad under a system card is not coming back: forget its text.
+ *
+ * Nothing when none is waiting, or when it is on its way (gui_sheet_reopen()).
+ *
+ * @param me The AO.
+ */
+static void gui_kbd_unpark(Gui * const me)
+{
+    if ( ((uint8_t)GUI_KBD_NONE != me->kbd_stage) && !me->kbd_back )
+    {
+        gui_kbd_forget(me);
+    }
+}
+
+/**
+ * @brief Whether the keypad a card covered still has something to ask.
+ *
+ * @param me The AO.
+ * @return false when Wi-Fi went off under the card, or the join went through.
+ */
+static bool gui_kbd_returns(Gui const * const me)
+{
+    return ((uint8_t)GUI_KBD_NONE != me->kbd_stage) && me->wifi_on
+           && !(me->wifi_linked && (strcmp(me->wifi_ssid, me->kbd_ssid) == 0));
+}
+
+/**
+ * @brief Go from the password of a network whose name was typed back to that
+ *        name, as it was typed.
+ *
+ * @param me The AO, the keypad its card.
+ * @return true when it did; false when the keypad is at anything else, and
+ *         closes as every card does.
+ */
+static bool gui_kbd_name_again(Gui * const me)
+{
+    bool const back = ((uint8_t)GUI_KBD_PASS == me->kbd_stage) && !me->kbd_secured;
+
+    if ( back )
+    {
+        me->kbd_stage = (uint8_t)GUI_KBD_NAME;
+        gui_kbd_title(me);
+        gui_kbd_apply(me, me->kbd_ssid);
+    }
+    return back;
 }
 
 /**
@@ -26054,37 +26448,29 @@ static void gui_kbd_go(Gui * const me)
             (void)snprintf(me->kbd_ssid, sizeof(me->kbd_ssid), "%s",
                            kgui_keyboard_text());
             me->kbd_stage = (uint8_t)GUI_KBD_PASS;
-            gui_kbd_apply(me);
+            gui_kbd_title(me);
+            gui_kbd_apply(me, NULL);
         }
     }
     else if ( (uint8_t)GUI_KBD_PASS == me->kbd_stage )
     {
-        if ( (0U == len) && me->kbd_secured )
-        {
-            kgui_hint(GUI_KBD_NEED_PASS);
-        }
-        else if ( (GUI_KBD_PASS_MIN > len) && me->kbd_secured )
+        if ( !kgui_typing_enough(len, (uint8_t)GUI_KBD_PASS_MIN, !me->kbd_secured) )
         {
             kgui_hint(GUI_KBD_SHORT_PASS);
-        }
-        else if ( me->scan_out )
-        {
-            /* The radio does one thing at a time and refuses a join while it
-             * looks for networks. */
-            kgui_hint(GUI_KBD_SCANNING);
         }
         else if ( wifi_join_request(me->kbd_ssid, kgui_keyboard_text(), true) )
         {
             KLOG_I(TAG, "joining '%s'", me->kbd_ssid);
             me->kbd_stage   = (uint8_t)GUI_KBD_JOINING;
             me->kbd_join_ms = now;
-            me->kbd_join_dot = 0U;
-            kgui_keyboard_hold("Joining.", now);
+            /* The radio ends the sweep that is out to make the join. */
+            me->scan_own_join = me->scan_out;
+            kgui_keyboard_hold(GUI_KBD_JOINING_WORD, now);
         }
         else
         {
             /* The pool was dry: nothing is out and nothing will answer. */
-            kgui_hint_alert(GUI_KBD_REFUSED);
+            kgui_hint_alert(KGUI_CARD_BUSY);
         }
     }
     else
@@ -26097,16 +26483,25 @@ static void gui_kbd_go(Gui * const me)
  * @brief Press a control of the keypad, from the pad or from a finger, and
  *        answer what it did.
  *
- * A key that types and the yellow pill click; a key the full text refuses is
- * a thud, and a press that changed nothing is silent.
- *
  * @param me  The AO.
  * @param ctl The control.
  */
 static void gui_kbd_act(Gui * const me, kgui_kbd_ctl_t ctl)
 {
-    kgui_kbd_result_t const r = kgui_keyboard_press(ctl, khal_time_ms());
+    gui_kbd_answer(me, kgui_keyboard_press(ctl, khal_time_ms()));
+}
 
+/**
+ * @brief Answer what a press or a hold did.
+ *
+ * A key that types and the yellow pill click; a key the full text refuses is
+ * a thud, and a press that changed nothing is silent.
+ *
+ * @param me The AO.
+ * @param r  What it did.
+ */
+static void gui_kbd_answer(Gui * const me, kgui_kbd_result_t r)
+{
     if ( KGUI_KBD_FULL == r )
     {
         (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
@@ -26133,6 +26528,38 @@ static void gui_kbd_act(Gui * const me, kgui_kbd_ctl_t ctl)
     else
     {
         /* Nothing changed: no buzz. */
+    }
+}
+
+/**
+ * @brief Hold a key of the keypad, with the pad's button or with a finger
+ *        (kgui_keyboard_long()).
+ *
+ * @param me  The AO.
+ * @param ctl The control that is held.
+ */
+static void gui_kbd_long(Gui * const me, kgui_kbd_ctl_t ctl)
+{
+    if ( (uint8_t)GUI_KBD_NONE != me->kbd_stage )
+    {
+        gui_kbd_answer(me, kgui_keyboard_long(ctl, khal_time_ms()));
+    }
+}
+
+/**
+ * @brief A finger rests on a key: the hold focuses it and does its own.
+ *
+ * Called from LVGL's long press of the key, which does not come once the
+ * finger has left it.
+ *
+ * @param ctl The key that is held.
+ */
+static void gui_kbd_held(kgui_kbd_ctl_t ctl)
+{
+    if ( GUI_SHEET_KEYPAD == l_gui.sheet )
+    {
+        kgui_keyboard_focus(ctl);
+        gui_kbd_long(&l_gui, ctl);
     }
 }
 
@@ -26210,30 +26637,17 @@ static void gui_kbd_tick(Gui * const me)
     uint32_t const now = khal_time_ms();
 
     kgui_keyboard_tick(now);
-    if ( (uint8_t)GUI_KBD_JOINING == me->kbd_stage )
-    {
-        /* It is trying: the dots walk while the answer is awaited. */
-        static const char *const WALK[] = { "Joining.", "Joining..", "Joining..." };
-        uint32_t const at = ((now - me->kbd_join_ms) / GUI_KBD_JOIN_DOT_MS)
-                            % (uint32_t)(sizeof(WALK) / sizeof(WALK[0]));
-
-        if ( (uint32_t)me->kbd_join_dot != at )
-        {
-            me->kbd_join_dot = (uint8_t)at;
-            kgui_keyboard_hold(WALK[at], now);
-        }
-    }
     if ( ((uint8_t)GUI_KBD_JOINING == me->kbd_stage)
         && ((now - me->kbd_join_ms) >= GUI_KBD_JOIN_GUARD_MS) )
     {
         KLOG_I(TAG, "join of '%s': no answer", me->kbd_ssid);
-        gui_kbd_failed(me, GUI_KBD_REFUSED);
+        gui_kbd_failed(me, GUI_KBD_REFUSED, false);
     }
 }
 
 /**
- * @brief The join worked: the text is forgotten, the outcome is said and the
- *        card goes back to the list.
+ * @brief The join worked: the text is forgotten and the card goes back to the
+ *        list, where the network says it is the one in use.
  *
  * @param me The AO.
  */
@@ -26241,7 +26655,6 @@ static void gui_kbd_joined(Gui * const me)
 {
     KLOG_I(TAG, "joined '%s'", me->kbd_ssid);
     gui_kbd_forget(me);
-    kgui_hint(GUI_KBD_JOINED);
     gui_sheet_close(me);
 }
 
@@ -26250,11 +26663,17 @@ static void gui_kbd_joined(Gui * const me)
  *
  * @param me    The AO.
  * @param words The outcome, as the hint line says it.
+ * @param lost  No network answers to the name: one that was typed is what
+ *              there is to correct, so the keypad goes back to it.
  */
-static void gui_kbd_failed(Gui * const me, const char *words)
+static void gui_kbd_failed(Gui * const me, const char *words, bool lost)
 {
     me->kbd_stage = (uint8_t)GUI_KBD_PASS;
     kgui_keyboard_hold(NULL, khal_time_ms());
+    if ( lost )
+    {
+        (void)gui_kbd_name_again(me);
+    }
     kgui_hint_alert(words);
 }
 
@@ -26295,12 +26714,13 @@ static void gui_kbd_wifi_state(Gui * const me, WifiStateEvt const * const w)
                 case KGUI_JOIN_TURNED: {
                     KLOG_I(TAG, "join of '%s': the network turned us away (%u)",
                            me->kbd_ssid, (unsigned)w->fail);
-                    gui_kbd_failed(me, kgui_wifi_fail_words(w->fail, me->kbd_rssi));
+                    gui_kbd_failed(me, kgui_wifi_fail_words(w->fail, me->kbd_rssi),
+                                   (uint8_t)KDRV_WIFI_FAIL_NOT_FOUND == w->fail);
                     break;
                 }
                 case KGUI_JOIN_NOTHING: {
                     KLOG_I(TAG, "join of '%s': nothing came of it", me->kbd_ssid);
-                    gui_kbd_failed(me, GUI_KBD_REFUSED);
+                    gui_kbd_failed(me, GUI_KBD_REFUSED, false);
                     break;
                 }
                 default: {
@@ -26308,6 +26728,12 @@ static void gui_kbd_wifi_state(Gui * const me, WifiStateEvt const * const w)
                     break;
                 }
             }
+        }
+        else if ( !gui_kbd_returns(me) )
+        {
+            /* A join that was out when a system card covered the keypad went
+             * through. */
+            gui_kbd_joined(me);
         }
         else
         {
@@ -26335,7 +26761,7 @@ static const char *gui_wifi_link_words(Gui const * const me)
 #if CONFIG_KODEOS_CHANNEL
     if ( me->chan_nowhere )
     {
-        words = "Connected, offline";
+        words = "No internet";
     }
 #endif
     if ( (uint8_t)GUI_LEAVE_NONE != me->leave )
@@ -26358,6 +26784,11 @@ static void gui_wifi_link_row(Gui * const me)
 {
     uint8_t const idx = gui_sheet_find(me, (uint16_t)GUI_TAG_WIFI_LINKED);
 
+    if ( GUI_SHEET_NET == me->sheet )
+    {
+        gui_sheet_row_sub(me, gui_sheet_find(me, (uint16_t)GUI_TAG_NET_STATE),
+                          gui_net_words(me));
+    }
     if ( (uint8_t)GUI_SHEET_ROWS_MAX <= idx )
     {
         return;
@@ -26367,175 +26798,58 @@ static void gui_wifi_link_row(Gui * const me)
 
 #if CONFIG_KODEOS_CHANNEL
 /**
- * @brief The top button on the Kode online row: join or try again now, or
- *        leave.
+ * @brief The top button on the Kode online row: its switch.
  *
- * The row is the channel's switch, `config key="chan"`: its owner is asked as
- * the console asks (kode_config_post()), applies it and keeps it. What is asked
- * is kgui_wifi_chan_press()'s: a channel with nothing under way is asked on,
- * which joins it or has it try again now; one joining or up is asked off. With
- * no network nothing is asked: a thud, and the hint says why. The row's words
- * follow the state AO_Net publishes.
+ * `config key="chan"`: its owner is asked as the console asks
+ * (kode_config_post()), applies it and keeps it. Asked on, the channel joins
+ * and goes on trying by itself. The row follows the state AO_Net publishes.
  *
  * @param me The AO.
  */
 static void gui_wifi_chan_switch(Gui * const me)
 {
-    kgui_chan_press_t const press = kgui_wifi_chan_press(me->chan_state);
+    bool const               on     = !kgui_wifi_chan_on(me->chan_state);
+    KodeConfigReqEvt * const e      = Q_NEW_X(KodeConfigReqEvt, 1U, CONFIG_REQ_SIG);
+    bool                     posted = false;
 
-    if ( KGUI_CHAN_PRESS_NO_NET == press )
+    if ( NULL != e )
     {
+        e->seq  = GUI_CHAN_SEQ_SET;
+        e->set  = true;
+        (void)snprintf(e->key, sizeof(e->key), "%s", GUI_CHAN_KEY);
+        e->i    = 0;
+        e->b    = on;
+        e->e    = 0U;
+        e->s[0] = '\0';
+        posted  = kode_config_post(e, &me->super);
+    }
+    if ( !posted )
+    {
+        /* AO_Net had no room: nothing was asked. */
+        KLOG_N(TAG, "the Kode channel's switch refused: AO_Net had no room");
         (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-        kgui_hint("No network");
+        kgui_hint_alert(KGUI_CARD_BUSY);
     }
     else
     {
-        bool const               on     = (KGUI_CHAN_PRESS_ON == press);
-        KodeConfigReqEvt * const e      = Q_NEW_X(KodeConfigReqEvt, 1U, CONFIG_REQ_SIG);
-        bool                     posted = false;
+        const char *what = "leave";
 
-        if ( NULL != e )
+        if ( on )
         {
-            e->seq  = GUI_CHAN_SEQ_SET;
-            e->set  = true;
-            (void)snprintf(e->key, sizeof(e->key), "%s", GUI_CHAN_KEY);
-            e->i    = 0;
-            e->b    = on;
-            e->e    = 0U;
-            e->s[0] = '\0';
-            posted  = kode_config_post(e, &me->super);
+            what = "join";
         }
-        if ( !posted )
-        {
-            /* AO_Net had no room: nothing was asked. */
-            KLOG_N(TAG, "the Kode channel's switch refused: AO_Net had no room");
-            (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-            kgui_hint_alert(KGUI_CARD_BUSY);
-        }
-        else
-        {
-            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
-            if ( !on )
-            {
-                KLOG_I(TAG, "Kode online: asked to leave");
-            }
-            else if ( (uint8_t)CHAN_OFF == me->chan_state )
-            {
-                KLOG_I(TAG, "Kode online: asked to join");
-            }
-            else
-            {
-                KLOG_I(TAG, "Kode online: asked to try again now");
-            }
-        }
-    }
-}
-
-/**
- * @brief What the Kode online row says about the channel, in words.
- *
- * Off and no network read the same on the glass - not connected - because
- * both mean there is nothing a reader can do from here. So do no identity and
- * a refusal, whose word is in `channel_info` and the log: whatever it is,
- * Kode support is who can mend it.
- *
- * @param me  The AO.
- * @param out Where the text goes.
- * @param cap Its size, GUI_CHAN_TEXT_MAX at least.
- */
-static void gui_wifi_chan_text(Gui const * const me, char *out, size_t cap)
-{
-    switch ( (chan_state_t)me->chan_state )
-    {
-        case CHAN_UP: {
-            (void)snprintf(out, cap, "Connected");
-            break;
-        }
-        case CHAN_JOINING: {
-            (void)snprintf(out, cap, "Connecting...");
-            break;
-        }
-        case CHAN_WAITING: {
-            uint32_t const left = gui_wifi_chan_left_s(me);
-
-            if ( 0U == left )
-            {
-                (void)snprintf(out, cap, "Retrying now");
-            }
-            else
-            {
-                (void)snprintf(out, cap, "Retrying in %lu s",
-                               (unsigned long)left);
-            }
-            break;
-        }
-        case CHAN_NO_IDENTITY:
-        case CHAN_REFUSED: {
-            (void)snprintf(out, cap, "Contact Kode support");
-            break;
-        }
-        case CHAN_OFF:
-        case CHAN_NO_NET:
-        default: {
-            (void)snprintf(out, cap, "Not connected");
-            break;
-        }
-    }
-}
-
-/**
- * @brief Whole seconds left of the wait CHAN_WAITING announced, rounded up.
- *
- * Counted from the khal_time_ms() of the event, not taken from it: the event
- * says the wait once, when the state changes, and the row is looked at long
- * after. Zero means the try is due (or the event said so).
- *
- * @param me The AO.
- * @return Seconds to the next try; 0 when it is due.
- */
-static uint32_t gui_wifi_chan_left_s(Gui const * const me)
-{
-    uint32_t const gone = khal_time_ms() - me->chan_at_ms;
-    uint32_t left_s = 0U;
-
-    if ( gone < me->chan_wait_ms )
-    {
-        left_s = ((me->chan_wait_ms - gone) + (GUI_MS_PER_S - 1U)) / GUI_MS_PER_S;
-    }
-    return left_s;
-}
-
-/**
- * @brief Keep the row's countdown honest while the sheet is up.
- *
- * Called by every sheet tick; it does nothing unless the Wi-Fi sheet shows a
- * wait, and then rewrites the one line once per changed second. No request,
- * no event: the deadline is already here.
- *
- * @param me The AO.
- */
-static void gui_wifi_chan_tick(Gui * const me)
-{
-    if ( (GUI_SHEET_WIFI == me->sheet)
-        && ((uint8_t)CHAN_WAITING == me->chan_state) )
-    {
-        uint32_t const left = gui_wifi_chan_left_s(me);
-
-        if ( left != me->chan_shown_s )
-        {
-            me->chan_shown_s = left;
-            gui_wifi_chan_row(me);
-        }
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        KLOG_I(TAG, "Kode online: asked to %s", what);
     }
 }
 
 /**
  * @brief Put the channel's state on its row, and nothing else.
  *
- * The state changes a handful of times an hour, and nothing in the list
- * moves with it, so the row's line is rewritten in place and the reader's
- * scroll and ring stay where they are. The check and the ground belong to
- * the joined state alone, so the caller rebuilds the sheet instead when the
+ * The state changes a handful of times an hour, and nothing in the list moves
+ * with it, so the row's line and switch are rewritten in place and the
+ * reader's scroll and ring stay where they are. The check and the blue belong
+ * to the joined state alone, so the caller rebuilds the sheet instead when the
  * change is into or out of it.
  *
  * @param me The AO.
@@ -26552,10 +26866,9 @@ static void gui_wifi_chan_row(Gui * const me)
         }
         return;
     }
-    char c[GUI_CHAN_TEXT_MAX];
-
-    gui_wifi_chan_text(me, c, sizeof(c));
-    gui_sheet_row_sub(me, idx, c);
+    gui_sheet_row_sub(me, idx, kgui_wifi_chan_words(me->chan_state, me->chan_nowhere));
+    kgui_pagerow_set(me->sheet_rows[idx], KGUI_PAGEROW_SWITCH, kgui_wifi_chan_on(me->chan_state));
+    gui_page_disc(me->sheet_rows[idx], (uint8_t)CHAN_UP == me->chan_state);
 }
 #endif /* CONFIG_KODEOS_CHANNEL */
 #endif /* CONFIG_KODEOS_WIFI */
@@ -26717,6 +27030,20 @@ static void gui_ble_name_config(Gui * const me, KodeConfigReqEvt const * const r
 }
 
 /**
+ * @brief What Bluetooth says about itself, on its page and in the settings.
+ *
+ * @param me The AO.
+ * @return The words (kgui_ble_words()).
+ */
+static const char *gui_ble_state_words(Gui const * const me)
+{
+    kgui_radio_view_t const v = { me->ble_on, false, false,
+                                  me->radio_relinking, me->radio_gave_up };
+
+    return kgui_ble_words(&v, me->adv_on);
+}
+
+/**
  * @brief The Bluetooth sheet: the switch, then what the radio will admit to.
  *
  * AND THAT IS NOT MUCH, which is the whole design of this page. The stack
@@ -26726,120 +27053,103 @@ static void gui_ble_name_config(Gui * const me, KodeConfigReqEvt const * const r
  * drawing a list of peers that would have to be invented.
  *
  * The switch is row 0 for the Wi-Fi sheet's reason, pinned to the top the
- * same way and under no title, and with the stack off it is the only row:
- * everything under it is about a radio that is not running.
+ * same way. While the board can be found by a new device the page says the
+ * name to look for, as it is advertised, and nothing else.
  *
  * @param me The AO.
  */
 static void gui_ble_fill(Gui * const me)
 {
     GuiSetLook const look = gui_set_look((uint8_t)GUI_SET_BLE);
-    char b[24];
 
-    /* The name a phone will see in its own list, which is the serial and not
-     * the printed form - kdrv_ble advertises khal_identity_serial(), and a
-     * subtitle that prettified it would be showing a name nobody can search
-     * for. Static for the life of the boot, so it cannot go stale. */
-    lv_color_t disc = KUI_COLOR_TEXT;
-    lv_color_t row  = KUI_COLOR_OFF;
-    /* "Visible" rather than "Advertising": what the state means to somebody
-     * holding a phone is whether this board can be found. */
-    const char *state = "Off";
+    /* It puts the page's title up. */
+    gui_sheet_header(me, look.glyph, KUI_COLOR_TEXT, "", "");
 
-    if ( me->ble_on )
-    {
-        disc  = look.col;
-        row   = look.col;
-        state = "On";
-        if ( me->adv_on )
-        {
-            state = "Visible";
-        }
-        if ( me->radio_gave_up || me->radio_relinking )
-        {
-            state = gui_radio_words(me, true, false, false);
-        }
-    }
-    gui_sheet_header(me, look.glyph, disc, "",
-                     khal_identity_valid() ? khal_identity_serial()
-                                           : "KODE-DOT");
-    /* No header over the page (no titles at the top): the
-     * switch, pinned first, says what the radio is doing. */
+    lv_obj_t * const sw = gui_page_row(me, (uint16_t)GUI_TAG_BLE_SWITCH, "Bluetooth",
+                                       gui_ble_state_words(me), look.glyph, KGUI_PAGEROW_SWITCH,
+                                       me->ble_on);
 
-    if ( gui_sheet_row(me, "Bluetooth", state, row, look.glyph, NULL) == NULL )
+    if ( NULL == sw )
     {
         return;
     }
-    me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_SWITCH;
     if ( !me->ble_on )
     {
-        return;
+        gui_sheet_caption(me, "Turn it on to pair a phone\nor a computer.");
     }
-    if ( me->radio_gave_up )
+    else if ( me->radio_gave_up )
     {
-        gui_sheet_caption(me, "Bluetooth stopped.\nTurn it off and on,\nor restart your Dot");
-        return;
+        gui_page_disc(sw, false);
+        gui_sheet_caption(me, "Turn it off and on, or\nrestart your Kode Dot");
     }
+    else if ( me->radio_relinking )
+    {
+        /* The radio chip is coming back: nothing under the switch would work. */
+    }
+    else if ( me->adv_on )
+    {
+        char note[sizeof("On your phone or\ncomputer, choose\n") + GUI_BLE_AIR_MAX];
 
-    /* The name to look for in the app: the serial, as it is
-     * advertised, never the printed form; a stored one without its prefix. A
-     * reading: `config key="ble_name"` changes it. */
-    if ( gui_sheet_row(me, "Visible as", gui_ble_name_shown(me),
-                      KUI_COLOR_SURFACE, &kui_glyph_info, NULL) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_NAME;
+        (void)snprintf(note, sizeof(note), "On your phone or\ncomputer, choose\n%s", me->ble_air);
+        gui_sheet_caption(me, note);
     }
-
-    /* The one peer this board can actually name, and only because of what it
-     * is doing rather than who it is: something is reading the console. */
-    if ( me->ble_console )
+    else
     {
-        if ( gui_sheet_row(me, "In use by", "A paired device", look.col, &kui_glyph_check,
-                          NULL) != NULL )
+        gui_ble_devices(me);
+    }
+}
+
+/**
+ * @brief The rows of the devices: the one connected or how many are paired,
+ *        and what can be done about them.
+ *
+ * @param me The AO; Bluetooth is on and hides from new devices.
+ */
+static void gui_ble_devices(Gui * const me)
+{
+    if ( me->ble_linked )
+    {
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BLE_CONSOLE, "Connected", "1 device",
+                           &kui_glyph_check_30, KGUI_PAGEROW_READ, true);
+    }
+    else if ( 0U < me->ble_bonds )
+    {
+        char        b[GUI_BLE_COUNT_MAX];
+        const char *plural = "s";
+
+        if ( 1U == me->ble_bonds )
         {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_CONSOLE;
+            plural = "";
         }
+        (void)snprintf(b, sizeof(b), "%u device%s", (unsigned)me->ble_bonds, plural);
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BLE_BONDS, "Paired", b, &kui_glyph_lock_30,
+                           KGUI_PAGEROW_READ, false);
     }
-
-    (void)snprintf(b, sizeof(b), "%u device%s", (unsigned)me->ble_bonds,
-                   (1U == me->ble_bonds) ? "" : "s");
-    if ( gui_sheet_row(me, "Paired", b, KUI_COLOR_SURFACE, &kui_glyph_lock,
-                      NULL) != NULL )
+    else
     {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_BONDS;
+        /* Nothing paired and nothing connected: the switch says the rest. */
     }
 
     /* With a device bonded the board hides from everyone else and takes no
-     * new one: this shows it for five minutes, so another can pair. While
-     * that time runs the row says so; it ends early when a device pairs.
-     * With a device connected nothing is on the air, and the row says when
-     * the board will show itself instead (kgui_ble_pair_words()). */
-    if ( 0U < me->ble_bonds )
-    {
-        const char * const sub = kgui_ble_pair_words(me->ble_pair_open, me->ble_pair_wait,
-                                                     me->ble_linked);
-
-        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_PAIR, "Pair new device", sub,
-                              GUI_ACT_SECONDARY);
-    }
-
-    /* Offered only when there is something to forget, and honest about the
-     * one state in which it will be refused: AO_Radio will not clear the
-     * store while a central is attached, because that would leave the phone
-     * holding a key this board no longer has. Saying so on the row beats
-     * finding out by pressing it. */
+     * new one: Pair new device shows it for five minutes. With a device
+     * connected nothing is on the air, and the line under it says what to do
+     * for the other to come in (kgui_ble_pair_words()). */
     if ( 0U < me->ble_bonds )
     {
         const char *refusal = NULL;
 
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_PAIR, "Pair new device",
+                              kgui_ble_pair_words(me->ble_pair_open, me->ble_pair_wait,
+                                                  me->ble_linked),
+                              GUI_ACT_SECONDARY);
         if ( me->ble_console )
         {
+            /* AO_Radio does not clear the store while a device reads the
+             * console: the phone would hold a key the board no longer has. */
             refusal = "Disconnect first";
         }
-        /* An action, not a choice: a capsule of its own colour with no
-         * disc, as kshell's rail draws one. */
-        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_FORGET, "Forget all", refusal,
-                              GUI_ACT_TERTIARY);
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_FORGET, "Forget device", refusal,
+                              GUI_ACT_DANGER);
     }
 }
 
@@ -26942,12 +27252,34 @@ static void gui_forget_fill(Gui * const me)
     me->sheet_locked = false;
     if ( me->forget_ble )
     {
-        (void)snprintf(title, sizeof(title), "%s", GUI_FORGET_BLE_TITLE);
+        const char *ask = GUI_FORGET_BLE_TITLE;
+
         body = GUI_FORGET_BLE_BODY;
+        if ( 1U == me->ble_bonds )
+        {
+            ask  = GUI_FORGET_ONE_TITLE;
+            body = GUI_FORGET_ONE_BODY;
+        }
+        (void)snprintf(title, sizeof(title), "%s", ask);
     }
     else
     {
-        (void)snprintf(title, sizeof(title), GUI_FORGET_WIFI_TITLE, me->forget_name);
+#if CONFIG_KODEOS_WIFI
+        /* The question mark is the name's: what is measured is what the line
+         * holds. A name with no room beside "Forget" has a line of its own,
+         * with its middle cut when it needs more than that. */
+        char name[GUI_SSID_BYTES + 1U];
+        char cut[KGUI_WIFI_CUT_BYTES + 1U];
+
+        (void)snprintf(name, sizeof(name), "%s?", me->forget_name);
+        (void)snprintf(title, sizeof(title), GUI_FORGET_WIFI_TITLE, name);
+        if ( GUI_FORGET_LINE_W < gui_font_px(title, &kui_font_display_40) )
+        {
+            kgui_wifi_name_cut(cut, sizeof(cut), name, GUI_FORGET_LINE_W, &gui_font_px,
+                               &kui_font_display_40);
+            (void)snprintf(title, sizeof(title), GUI_FORGET_WIFI_LONG, cut);
+        }
+#endif
     }
     gui_frame_begin(me);
     gui_ask_card(me, title, body, GUI_FORGET_KEEP, GUI_FORGET_ACT, GUI_ACT_DANGER);
@@ -26991,6 +27323,24 @@ static void gui_forget_go(Gui * const me)
         if ( wifi_forget_request(me->forget_name) )
         {
             KLOG_I(TAG, "forgetting '%s'", me->forget_name);
+            me->forget_out = true;
+            if ( me->wifi_linked && (strcmp(me->wifi_ssid, me->forget_name) == 0) )
+            {
+                /* Forgetting does not step off the network, so both are
+                 * asked. The radio makes the leave when it is free. */
+                if ( me->scan_out )
+                {
+                    (void)wifi_scan_stop_request();
+                }
+                if ( !wifi_leave_request() )
+                {
+                    gui_radio_refused("leaving a forgotten network");
+                }
+                if ( GUI_SHEET_NET == me->sheet_under )
+                {
+                    me->sheet_under = GUI_SHEET_WIFI;
+                }
+            }
             gui_wifi_list_ask(me);
         }
         else
@@ -27103,6 +27453,20 @@ static void gui_ble_switch(Gui * const me)
 #endif
 
 /**
+ * @brief Say that a radio did not come up, when that is what was asked.
+ *
+ * @param wish The switch that was pressed, GUI_WISH_*.
+ * @param real The radio is on, as it last said.
+ */
+static void gui_wish_lost_say(uint8_t wish, bool real)
+{
+    if ( ((uint8_t)GUI_WISH_ON == wish) && !real )
+    {
+        kgui_hint_alert(GUI_WISH_LOST_WORDS);
+    }
+}
+
+/**
  * @brief A radio that never answered its switch: the page goes back to what
  *        the radio says. Every tick of the screens that show one.
  *
@@ -27114,6 +27478,7 @@ static void gui_wish_lost(Gui * const me)
 
     if ( ((uint8_t)GUI_WISH_NONE != me->wifi_wish) && ((now - me->wifi_wish_ms) >= GUI_WISH_LOST_MS) )
     {
+        gui_wish_lost_say(me->wifi_wish, me->wifi_real);
         me->wifi_wish = (uint8_t)GUI_WISH_NONE;
         me->wifi_on   = me->wifi_real;
         gui_cc_paint(me);
@@ -27124,6 +27489,7 @@ static void gui_wish_lost(Gui * const me)
     }
     if ( ((uint8_t)GUI_WISH_NONE != me->ble_wish) && ((now - me->ble_wish_ms) >= GUI_WISH_LOST_MS) )
     {
+        gui_wish_lost_say(me->ble_wish, me->ble_real);
         me->ble_wish = (uint8_t)GUI_WISH_NONE;
         me->ble_on   = me->ble_real;
         gui_cc_paint(me);
@@ -29261,7 +29627,8 @@ static bool gui_fault_pad_taken(Gui * const me)
 
 /**
  * @brief Whether the card on the glass rose with nobody asking: the card at
- *        boot, and the fault notice while it yields (kgui_fault_yields()).
+ *        boot, the fault notice while it yields (kgui_fault_yields()), and a
+ *        pairing that did not work.
  *
  * Rest and the auto-lock count under such a card, and their door takes it
  * down with the glass (gui_sheet_sleeps()).
@@ -29271,7 +29638,12 @@ static bool gui_fault_pad_taken(Gui * const me)
  */
 static bool gui_sheet_unasked(Gui const * const me)
 {
-    return gui_update_boot_card(me)
+    bool pairing = false;
+
+#if CONFIG_KODEOS_BLE_PAIRING_PASSKEY
+    pairing = (GUI_SHEET_PAIRING == me->sheet) && (!me->pair_live) && (!me->pair_hold);
+#endif
+    return pairing || gui_update_boot_card(me)
            || ((GUI_SHEET_FAULT == me->sheet) && kgui_fault_yields(me->fault_face));
 }
 
@@ -29656,9 +30028,7 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
 #endif
 #if CONFIG_KODEOS_BLE
         case GUI_MORE_BLE: {
-            kgui_setrow_radio_t const r = gui_more_radio(me, which);
-
-            (void)snprintf(out, cap, "%s", kgui_setrow_ble(&r));
+            (void)snprintf(out, cap, "%s", gui_ble_state_words(me));
             break;
         }
 #endif
@@ -30805,9 +31175,6 @@ static void gui_sheet_tick(Gui * const me)
         gui_kbd_tick(me);
     }
 #endif
-#if CONFIG_KODEOS_WIFI && CONFIG_KODEOS_CHANNEL
-    gui_wifi_chan_tick(me);
-#endif
     switch ( me->sheet )
     {
 #if CONFIG_KODEOS_WIFI
@@ -31137,17 +31504,47 @@ static void gui_sheet_kind_take(Gui * const me, GuiSheet kind)
 {
 #if CONFIG_KODEOS_WIFI
     /* The card turns into anything but the keypad: what was typed goes with
-     * it. */
+     * it, unless a system card covers it for a moment. A write is not one
+     * that gives the page back. */
     if ( (GUI_SHEET_KEYPAD == me->sheet) && (GUI_SHEET_KEYPAD != kind) )
     {
-        gui_kbd_forget(me);
+        if ( gui_sheet_is_system(kind) && (GUI_SHEET_OPENING != kind) && (GUI_SHEET_FAILURE != kind) )
+        {
+            gui_kbd_park(me);
+        }
+        else
+        {
+            gui_kbd_forget(me);
+        }
+    }
+    else if ( (GUI_SHEET_OPENING == kind) || (GUI_SHEET_FAILURE == kind)
+             || (!gui_sheet_is_system(me->sheet) && (GUI_SHEET_KEYPAD != kind)
+                 && (GUI_SHEET_WIFI != kind) && (GUI_SHEET_MORE != kind)) )
+    {
+        /* Anything but the pages a keypad comes back through ends its wait. */
+        me->kbd_back = false;
+        gui_kbd_unpark(me);
+    }
+    else
+    {
+        /* The keypad's text waits under this card, or there is none. */
     }
     /* The Wi-Fi page turns into another card: how a row's join ends is said
      * on that page and nowhere else, and so is a leave on its way. */
     if ( (GUI_SHEET_WIFI == me->sheet) && (GUI_SHEET_WIFI != kind) )
     {
         me->row_join_ssid[0] = '\0';
+        me->row_fail_ssid[0] = '\0';
         me->leave            = (uint8_t)GUI_LEAVE_NONE;
+    }
+    if ( (GUI_SHEET_WIFI == kind)
+         && ((GUI_SHEET_NONE == me->sheet) || (GUI_SHEET_MORE == me->sheet)) )
+    {
+        gui_wifi_scan_sort(me);
+    }
+    if ( GUI_SHEET_NET == kind )
+    {
+        me->net_left = false;
     }
 #endif
     if ( (GUI_SHEET_OPENING == kind) || (GUI_SHEET_FAILURE == kind) )
@@ -31159,7 +31556,7 @@ static void gui_sheet_kind_take(Gui * const me, GuiSheet kind)
     {
         /* A system card arriving over a page notes it, to close onto it. */
         me->sheet_under = GUI_SHEET_NONE;
-        if ( gui_sheet_is_page(me->sheet) )
+        if ( gui_sheet_is_page(me->sheet) || (GUI_SHEET_KEYPAD == me->sheet) )
         {
             me->sheet_under = me->sheet;
         }
@@ -39186,6 +39583,10 @@ void Gui_ctor(void)
     me->saved_fresh     = true;
     me->saved_owed      = false;
     me->row_join_ssid[0] = '\0';
+    me->row_fail_ssid[0] = '\0';
+    me->net_left        = false;
+    me->kbd_back        = false;
+    me->forget_out      = false;
     me->leave           = (uint8_t)GUI_LEAVE_NONE;
 #endif
     me->list_answered   = false;
@@ -39577,6 +39978,7 @@ static QState Gui_initial(Gui * const me, void const * const par)
     QActive_subscribe(&me->super, WIFI_SCAN_AGAIN_SIG);
     QActive_subscribe(&me->super, WIFI_SAVED_ENTRY_SIG);
     QActive_subscribe(&me->super, WIFI_SAVED_END_SIG);
+    QActive_subscribe(&me->super, WIFI_FORGET_SIG);
 #if CONFIG_KODEOS_CHANNEL
     /* The Kode channel's state, for the row under the linked network. Same
      * rule as every subscription here: the whole life of the AO, so the
@@ -40314,7 +40716,16 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
              * and Gui_tp_test refuse it instead, and so does a locked sheet
              * just below. */
             BlePairEvt const * const p = Q_EVT_CAST(BlePairEvt);
-            if ( me->sheet_locked )
+            if ( (uint8_t)KDRV_BLE_PAIR_REFUSED == p->phase )
+            {
+                /* Hung up on with no code made: no card is about it. Only the
+                 * page with the button that lets it in says so. */
+                if ( ((uint8_t)KDRV_BLE_PAIR_HIDDEN == p->outcome) && (GUI_SHEET_BLE == me->sheet) )
+                {
+                    kgui_hint(GUI_PAIR_HIDDEN);
+                }
+            }
+            else if ( me->sheet_locked )
             {
                 /* A LOCKED SHEET is the same refusal one level down: the
                  * card is up because the board is doing something it cannot
@@ -40370,17 +40781,6 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
              * speak for an app. The face's red arc is timed from the
              * press (gui_bot_track()), not from this event: the hold leaves
              * it running. */
-            {
-                ButtonHoldEvt const * const hk = Q_EVT_CAST(ButtonHoldEvt);
-
-                if ( ((uint8_t)KDRV_BTN_TOP == hk->id) && kgui_keyboard_is_open()
-                    && (kgui_keyboard_focused() == KGUI_KBD_CTL_DELETE) )
-                {
-                    /* Delete held with the pad: the field empties, as a
-                     * finger's long press does (the apocrifa's). */
-                    kgui_keyboard_clear();
-                }
-            }
             gui_press_disarm(me);
             status = Q_HANDLED();
             break;
@@ -41192,12 +41592,13 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 }
             }
             bool const got_ip = ((uint8_t)KDRV_WIFI_GOT_IP == w->state);
+            bool const connecting = ((uint8_t)KDRV_WIFI_CONNECTING == w->state);
             bool const same = (on == me->wifi_on)
                               && (got_ip == me->wifi_linked)
-                              && (w->reconnecting == me->wifi_reconnecting)
+                              && (connecting == me->wifi_reconnecting)
                               && (strcmp(me->wifi_ssid, w->ssid) == 0);
 
-            me->wifi_reconnecting = w->reconnecting;
+            me->wifi_reconnecting = connecting;
 
             me->wifi_on     = on;
             if ( !me->wifi_on )
@@ -41238,6 +41639,12 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
              * says what it is again. */
             bool const row_ended = gui_wifi_row_join_state(me, w);
 
+            if ( got_ip )
+            {
+                /* On a network: the join that failed is no longer the news. */
+                me->row_fail_ssid[0] = '\0';
+            }
+
             if ( GUI_SHEET_WIFI == me->sheet )
             {
                 if ( same && !row_ended )
@@ -41253,6 +41660,17 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             {
                 /* The Wi-Fi row's words, and its disc. */
                 gui_sheet_refill(me);
+            }
+            if ( GUI_SHEET_NET == me->sheet )
+            {
+                if ( gui_net_stale(me) )
+                {
+                    gui_net_close(me);
+                }
+                else
+                {
+                    gui_wifi_link_row(me);
+                }
             }
             /* And the keypad, whose join this may be the answer to. */
             gui_kbd_wifi_state(me, w);
@@ -41294,14 +41712,6 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             me->chan_dumps       = c->dumps;
             me->fault_chan_heard = true;    /* the notice's verdict reads it as it is */
 #endif
-            me->chan_at_ms   = khal_time_ms();
-            me->chan_wait_ms = c->next_s;
-            if ( (uint32_t)GUI_CHAN_WAIT_MAX_S < me->chan_wait_ms )
-            {
-                me->chan_wait_ms = (uint32_t)GUI_CHAN_WAIT_MAX_S;
-            }
-            me->chan_wait_ms *= 1000U;
-            me->chan_shown_s = gui_wifi_chan_left_s(me);
             if ( (uint8_t)CHAN_WAITING == c->state )
             {
                 me->chan_nowhere = kgui_wifi_goes_nowhere(c->why);
@@ -41326,6 +41736,14 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                     gui_wifi_link_row(me);
                 }
             }
+            else if ( GUI_SHEET_NET == me->sheet )
+            {
+                gui_wifi_link_row(me);
+            }
+            else
+            {
+                /* No page says where the channel is. */
+            }
             status = Q_HANDLED();
             break;
         }
@@ -41345,34 +41763,41 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             }
             /* One row a network: the same name again (another access point,
              * another band) is the one row, at its strongest in this round. */
-            for ( uint8_t i = 0U; i < me->scan_n; ++i )
+            uint8_t known = 0U;
+
+            while ( (known < me->scan_n) && (strcmp(me->scan_ssid[known], s->ssid) != 0) )
             {
-                if ( strcmp(me->scan_ssid[i], s->ssid) == 0 )
+                ++known;
+            }
+            if ( known < me->scan_n )
+            {
+                if ( me->scan_seen[known] && (me->scan_rssi[known] > rssi) )
                 {
-                    if ( me->scan_seen[i] && (me->scan_rssi[i] > rssi) )
-                    {
-                        rssi = me->scan_rssi[i];
-                    }
-                    for ( uint8_t k = i; (uint8_t)(k + 1U) < me->scan_n; ++k )
-                    {
-                        (void)memcpy(me->scan_ssid[k], me->scan_ssid[k + 1U], sizeof(me->scan_ssid[0]));
-                        me->scan_rssi[k] = me->scan_rssi[k + 1U];
-                        me->scan_auth[k] = me->scan_auth[k + 1U];
-                        me->scan_seen[k] = me->scan_seen[k + 1U];
-                        me->scan_miss[k] = me->scan_miss[k + 1U];
-                    }
-                    --me->scan_n;
+                    rssi = me->scan_rssi[known];
+                }
+                if ( me->scan_answered )
+                {
+                    /* Its row stays where it is, with what it says now. */
+                    me->scan_rssi[known] = rssi;
+                    me->scan_auth[known] = s->authmode;
+                    me->scan_seen[known] = true;
+                    me->scan_miss[known] = 0U;
+                    me->scan_dirty       = true;
+                    status = Q_HANDLED();
                     break;
                 }
+                for ( uint8_t k = known; (uint8_t)(k + 1U) < me->scan_n; ++k )
+                {
+                    (void)memcpy(me->scan_ssid[k], me->scan_ssid[k + 1U], sizeof(me->scan_ssid[0]));
+                    me->scan_rssi[k] = me->scan_rssi[k + 1U];
+                    me->scan_auth[k] = me->scan_auth[k + 1U];
+                    me->scan_seen[k] = me->scan_seen[k + 1U];
+                    me->scan_miss[k] = me->scan_miss[k + 1U];
+                }
+                --me->scan_n;
             }
-            /* Kept strongest first (review of 5-nov): the network the person
-             * most likely wants is the nearest. Insertion into a short list; a
-             * full list drops its weakest. */
-            at = me->scan_n;
-            while ( (0U < at) && (me->scan_rssi[at - 1U] < rssi) )
-            {
-                --at;
-            }
+            at = kgui_wifi_scan_place(me->scan_rssi, me->scan_n, (uint8_t)KDRV_WIFI_SCAN_MAX, rssi,
+                                      me->scan_answered);
             if ( (uint8_t)KDRV_WIFI_SCAN_MAX > at )
             {
                 uint8_t last = me->scan_n;
@@ -41523,6 +41948,22 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             status = Q_HANDLED();
             break;
         }
+        case WIFI_FORGET_SIG: {
+            WifiForgetEvt const * const g = Q_EVT_CAST(WifiForgetEvt);
+
+            /* The page's own Forget: the console's is answered there. */
+            if ( me->forget_out && (strcmp(g->ssid, me->forget_name) == 0) )
+            {
+                me->forget_out = false;
+                if ( (uint8_t)WIFI_FORGET_RES_DONE != g->result )
+                {
+                    kgui_hint_alert(GUI_FORGET_LOST);
+                }
+                gui_wifi_list_ask(me);
+            }
+            status = Q_HANDLED();
+            break;
+        }
         case WIFI_SAVED_END_SIG: {
             if ( me->saved_fresh )
             {
@@ -41570,7 +42011,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                               && (b->bonds == me->ble_bonds)
                               && (b->pair_open == me->ble_pair_open)
                               && (b->pair_wait == me->ble_pair_wait)
-                              && (linked == me->ble_linked);
+                              && (linked == me->ble_linked)
+                              && (strcmp(b->name, me->ble_air) == 0);
 
             me->ble_on        = on;
             me->adv_on        = adv;
@@ -41579,6 +42021,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             me->ble_pair_open = b->pair_open;
             me->ble_pair_wait = b->pair_wait;
             me->ble_linked    = linked;
+            (void)snprintf(me->ble_air, sizeof(me->ble_air), "%s", b->name);
             /* The circle answers the switch and nothing else: advertising and
              * an attached central are traffic, not a switch, and they belong
              * to the Bluetooth sheet. The one exception is the blink, and
@@ -43806,21 +44249,43 @@ static QState gui_sheet_hand_up(Gui * const me, QEvt const * const e,
  *
  * Posted, like every sheet: the card leaves for its host first (its exit
  * runs whole), and the page is opened from there as a tap on its circle or
- * its row would open it, at its top. A page that is a list of More's
- * (gui_sheet_list_page()) opens only over More, so More is asked first and
- * the page over it.
+ * its row would open it, at its top. A page that is another one's list
+ * (gui_sheet_list_page()) opens only over it, so the pages under it are asked
+ * first, the deepest before.
  *
  * @param me The AO, its system card still up.
  */
 static void gui_sheet_reopen(Gui * const me)
 {
-    GuiSheet const            under = me->sheet_under;
-    GuiListPage const * const list  = gui_sheet_list_page(me, under);
+    GuiSheet           under = me->sheet_under;
+    GuiListPage const *list  = NULL;
 
+#if CONFIG_KODEOS_WIFI
+    if ( (GUI_SHEET_NET == under) && gui_net_stale(me) )
+    {
+        /* The board stepped off that network under the card. */
+        under = GUI_SHEET_WIFI;
+    }
+    if ( GUI_SHEET_KEYPAD == under )
+    {
+        me->kbd_back = gui_kbd_returns(me);
+        if ( !me->kbd_back )
+        {
+            under = GUI_SHEET_WIFI;
+        }
+    }
+#endif
     KLOG_I(TAG, "sheet closed: %s (back to %s)",
            gui_sheet_kind_name(me->sheet), gui_sheet_kind_name(under));
+    list = gui_sheet_list_page(me, under);
     if ( NULL != list )
     {
+        GuiListPage const * const base = gui_sheet_list_page(me, list->page);
+
+        if ( NULL != base )
+        {
+            gui_sheet_open_kind(me, base->page);
+        }
         gui_sheet_open_kind(me, list->page);
     }
     gui_sheet_open_kind(me, under);
@@ -43936,7 +44401,8 @@ static QState gui_sheet_leave(Gui * const me, QStateHandler home)
         /* Up to the superstate: the screen underneath is already
          * there, and going up does not re-enter it. A system card that
          * covered a settings page asks for it as it goes. */
-        if ( gui_sheet_is_system(me->sheet) && gui_sheet_is_page(me->sheet_under)
+        if ( gui_sheet_is_system(me->sheet)
+            && (gui_sheet_is_page(me->sheet_under) || (GUI_SHEET_KEYPAD == me->sheet_under))
             && (Q_STATE_CAST(&Gui_settings) == home) )
         {
             gui_sheet_reopen(me);
@@ -44261,13 +44727,15 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             /* The card is leaving the glass: what a keypad was typing goes
              * before it does, and the keypad's objects go with the next card
              * (gui_sheet_clear()), so the card slides away whole. */
-            if ( GUI_SHEET_KEYPAD == me->sheet )
+            if ( !gui_sheet_is_system(me->sheet) )
             {
-                gui_kbd_forget(me);
+                me->kbd_back = false;
             }
+            gui_kbd_unpark(me);
             /* And the join a row of the Wi-Fi page asked for has nowhere
              * left to say how it ended, nor a leave on its way. */
             me->row_join_ssid[0] = '\0';
+            me->row_fail_ssid[0] = '\0';
             me->leave            = (uint8_t)GUI_LEAVE_NONE;
 #endif
             me->sheet       = GUI_SHEET_NONE;
@@ -44289,6 +44757,15 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             break;
         }
         case GUI_SHEET_CLOSE_SIG: {
+#if CONFIG_KODEOS_WIFI
+            if ( (GUI_SHEET_KEYPAD == me->sheet) && gui_kbd_name_again(me) )
+            {
+                /* One step back, on the same card. */
+                gui_sheet_rise(me);
+                status = Q_HANDLED();
+                break;
+            }
+#endif
             status = gui_sheet_leave(me, home);
             break;
         }
@@ -44541,6 +45018,10 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             if ( !me->sheet_locked && (GUI_SHEET_WIFI == me->sheet) )
             {
                 gui_wifi_forget(me, me->sheet_sel);
+            }
+            if ( GUI_SHEET_KEYPAD == me->sheet )
+            {
+                gui_kbd_long(me, kgui_keyboard_focused());
             }
 #endif
             status = Q_HANDLED();
