@@ -112,10 +112,10 @@ bool kgui_compass_field(kgui_compass_t *c, const int32_t field_mg[KDRV_QMC5883P_
  * @param c   The state.
  * @param now khal_time_ms().
  * @param has Whether one is stored.
- * @param cal The stored one when @p has; the one to store when the answer is true.
- * @return true when @p cal is to be stored.
+ * @param stored The stored one when @p has; the one to store when the answer is true.
+ * @return true when @p stored is to be stored.
  */
-bool kgui_compass_settle(kgui_compass_t *c, uint32_t now, bool has, kdrv_qmc5883p_cal_t *cal);
+bool kgui_compass_settle(kgui_compass_t *c, uint32_t now, bool has, kdrv_qmc5883p_cal_t *stored);
 
 /**
  * @brief Start a calibration by hand, or give up the one that goes on.

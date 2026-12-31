@@ -35442,12 +35442,12 @@ static void gui_compass_words(Gui const * const me, char *out, size_t cap)
 }
 
 /** @brief Write the compass's row again, when Settings is up. */
-static void gui_compass_say(Gui * const me)
+static void gui_compass_say(Gui const * const me)
 {
-    char line[GUI_MORE_VALUE_MAX];
-
     if ( GUI_SHEET_MORE == me->sheet )
     {
+        char line[GUI_MORE_VALUE_MAX];
+
         gui_compass_words(me, line, sizeof(line));
         gui_sheet_row_sub(me, gui_sheet_find(me, (uint16_t)GUI_TAG_SCREEN_COMPASS), line);
     }
@@ -35574,16 +35574,16 @@ static void gui_compass_stored(Gui * const me, kode_sys_mag_cal_answer_t const *
         {
             bool const          hand = (KGUI_COMPASS_HAND_TURNING == me->compass.hand);
             float const         doubt = me->compass.iron.doubt_mg;
-            kdrv_qmc5883p_cal_t cal;
+            kdrv_qmc5883p_cal_t fresh;
             kode_sys_mag_corr_t corr;
 
-            (void)memcpy(&cal, &a->corr, sizeof(cal));
-            if ( kgui_compass_settle(&me->compass, khal_time_ms(), a->present, &cal) )
+            (void)memcpy(&fresh, &a->corr, sizeof(fresh));
+            if ( kgui_compass_settle(&me->compass, khal_time_ms(), a->present, &fresh) )
             {
-                (void)memcpy(&corr, &cal, sizeof(corr));
+                (void)memcpy(&corr, &fresh, sizeof(corr));
                 me->compass_by_hand = hand;
                 KLOG_N(TAG, "compass: storing %d %d %d mG, doubt %d mG",
-                       (int)cal.offset_mg[0], (int)cal.offset_mg[1], (int)cal.offset_mg[2],
+                       (int)fresh.offset_mg[0], (int)fresh.offset_mg[1], (int)fresh.offset_mg[2],
                        (int)lrintf(doubt));
                 if ( KODE_OK != kode_sys_mag_cal_set(&me->super, &corr) )
                 {

@@ -10,7 +10,8 @@
 
 #define COMPASS_AXES       KDRV_QMC5883P_AXES
 #define COMPASS_SCALE_ONE  1000   /* a scale of one, in the setting's thousandths */
-#define COMPASS_ALL        100U   /* per cent */
+#define COMPASS_ALL        100.0F /* per cent */
+#define COMPASS_MOST       99.0F  /* per cent, while it is not over */
 
 /** @brief Start the set over. */
 static void compass_forget(kgui_compass_t *c)
@@ -111,11 +112,12 @@ void kgui_compass_felt(kgui_compass_t *c, const int32_t accel_mg[KDRV_QMC5883P_A
 
 bool kgui_compass_field(kgui_compass_t *c, const int32_t field_mg[KDRV_QMC5883P_AXES], uint32_t now)
 {
-    float doubt = KGUI_COMPASS_DOUBT_MG;
-    bool  worth = false;
+    bool worth = false;
 
     if ( c->had && !c->resting )
     {
+        float doubt = KGUI_COMPASS_DOUBT_MG;
+
         if ( (0U < c->poses.n) && (KGUI_COMPASS_PLACE_MS <= (now - c->place_ms)) )
         {
             compass_forget(c);
@@ -139,14 +141,13 @@ bool kgui_compass_field(kgui_compass_t *c, const int32_t field_mg[KDRV_QMC5883P_
     return worth;
 }
 
-bool kgui_compass_settle(kgui_compass_t *c, uint32_t now, bool has, kdrv_qmc5883p_cal_t *cal)
+bool kgui_compass_settle(kgui_compass_t *c, uint32_t now, bool has, kdrv_qmc5883p_cal_t *stored)
 {
     bool store = false;
 
     if ( c->known )
     {
         float share = 1.0F;
-        float gap   = 0.0F;
         float least = KGUI_COMPASS_CHANGE_DOUBTS * c->iron.doubt_mg;
 
         if ( KGUI_COMPASS_CHANGE_MG > least )
@@ -158,15 +159,17 @@ bool kgui_compass_settle(kgui_compass_t *c, uint32_t now, bool has, kdrv_qmc5883
         {
             for ( uint32_t i = 0U; COMPASS_AXES > i; i++ )
             {
-                cal->offset_mg[i]   = 0;
-                cal->scale_milli[i] = COMPASS_SCALE_ONE;
+                stored->offset_mg[i]   = 0;
+                stored->scale_milli[i] = COMPASS_SCALE_ONE;
             }
         }
         else
         {
+            float gap = 0.0F;
+
             for ( uint32_t i = 0U; COMPASS_AXES > i; i++ )
             {
-                const float d = c->iron.centre_mg[i] - (float)cal->offset_mg[i];
+                const float d = c->iron.centre_mg[i] - (float)stored->offset_mg[i];
 
                 gap += d * d;
             }
@@ -175,9 +178,9 @@ bool kgui_compass_settle(kgui_compass_t *c, uint32_t now, bool has, kdrv_qmc5883
         }
         for ( uint32_t i = 0U; store && (COMPASS_AXES > i); i++ )
         {
-            const float was = (float)cal->offset_mg[i];
+            const float was = (float)stored->offset_mg[i];
 
-            cal->offset_mg[i] = (int32_t)lrintf(was + (share * (c->iron.centre_mg[i] - was)));
+            stored->offset_mg[i] = (int32_t)lrintf(was + (share * (c->iron.centre_mg[i] - was)));
         }
         if ( store || (KGUI_COMPASS_DOUBT_HAND_MG >= c->iron.doubt_mg) )
         {
@@ -202,19 +205,20 @@ void kgui_compass_hand(kgui_compass_t *c, uint32_t now, bool on)
 
 uint8_t kgui_compass_hand_percent(const kgui_compass_t *c)
 {
-    float done = 0.0F;
+    const float turned = ((float)c->poses.n * COMPASS_ALL) / (float)KGUI_COMPASS_HAND_POSES;
+    float       done   = 0.0F;
 
     if ( c->known )
     {
-        done = KGUI_COMPASS_DOUBT_HAND_MG / c->iron.doubt_mg;
+        done = (KGUI_COMPASS_DOUBT_HAND_MG * COMPASS_ALL) / c->iron.doubt_mg;
     }
-    if ( ((float)c->poses.n / (float)KGUI_COMPASS_HAND_POSES) < done )
+    if ( turned < done )
     {
-        done = (float)c->poses.n / (float)KGUI_COMPASS_HAND_POSES;
+        done = turned;
     }
-    if ( ((float)(COMPASS_ALL - 1U) / (float)COMPASS_ALL) < done )
+    if ( COMPASS_MOST < done )
     {
-        done = (float)(COMPASS_ALL - 1U) / (float)COMPASS_ALL;
+        done = COMPASS_MOST;
     }
-    return (uint8_t)(done * (float)COMPASS_ALL);
+    return (uint8_t)done;
 }
