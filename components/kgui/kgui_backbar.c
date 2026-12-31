@@ -64,6 +64,8 @@ lv_obj_t *kgui_backbar_make(lv_obj_t *parent, lv_event_cb_t on_tap)
         lv_obj_set_style_text_font(words, &kui_font_name, 0);
         lv_obj_set_style_text_color(words, KUI_COLOR_TEXT_ON_BG, 0);
         lv_label_set_text_static(words, "");
+        lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(words, lv_font_get_line_height(&kui_font_name));
         lv_obj_set_clickable(words, false);
         lv_obj_set_y(words, KGUI_BACKBAR_Y
                             + ((KGUI_BACKBAR_H_PX - lv_font_get_line_height(&kui_font_name)) / 2));
@@ -83,6 +85,13 @@ void kgui_backbar_set(const lv_obj_t *bar, const char *title)
 
         lv_label_set_text(words, title);
         kgui_text_size(&said, title, &kui_font_name);
+        /* A box as wide as the words, or the widest there is: in it the label
+         * cuts what does not fit and ends it in dots. */
+        if ( KGUI_BACKBAR_WORDS_W < said.x )
+        {
+            said.x = KGUI_BACKBAR_WORDS_W;
+        }
+        lv_obj_set_width(words, said.x);
         x = ((int32_t)KBSP_LCD_H_RES - said.x) / 2;
         lv_obj_set_x(words, x);
         lv_obj_set_x(arrow, x - ARROW_GAP - ARROW_W);

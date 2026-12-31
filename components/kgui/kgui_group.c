@@ -40,14 +40,15 @@ typedef struct {
  * name (kgui_folder_art()). The disc is the focus's: Off Grey, dark under a
  * drawing in colour, and drawn only under the folder in focus. A word
  * that is not here has no drawing and its disc wears its letters
- * (kgui_group_mono()).
+ * (kgui_group_mono()). A title is short enough for the narrowest row the list
+ * rests with and for the page's bar: test_kgui_titles measures each one.
  */
 static const group_art_t s_art[] = {
     /* All first: the one folder every root has. */
     { KGUI_GROUP_ALL,  "other",          "All",           "apps",    KUI_PALETTE_OFF_GREY },
     { "games",         "game",           "Games",         "games",   KUI_PALETTE_OFF_GREY },
     { "tools",         "tool",           "Tools",         "tool",    KUI_PALETTE_OFF_GREY },
-    { "communication", "communications", "Communication", "talk",    KUI_PALETTE_OFF_GREY },
+    { "communication", "communications", "Comms",         "talk",    KUI_PALETTE_OFF_GREY },
     { "wireless",      "wirelesses",     "Wireless",      "wifi",    KUI_PALETTE_OFF_GREY },
     { "creative",      "creatives",      "Creative",      "brush",   KUI_PALETTE_OFF_GREY },
     { "maker",         "makers",         "Maker",         "maker",   KUI_PALETTE_OFF_GREY },
@@ -62,7 +63,7 @@ static const group_art_t s_art[] = {
     { "health",        "fitness",        "Health",        "heart",   KUI_PALETTE_OFF_GREY },
     { "navigation",    "maps",           "Navigation",    "pin",     KUI_PALETTE_OFF_GREY },
     { "time",          "clock",          "Time",          "clock",   KUI_PALETTE_OFF_GREY },
-    { "productivity",  "office",         "Productivity",  "list",    KUI_PALETTE_OFF_GREY },
+    { "productivity",  "office",         "Office",        "list",    KUI_PALETTE_OFF_GREY },
     { "education",     "learning",       "Education",     "book",    KUI_PALETTE_OFF_GREY },
     { "developer",     "dev",            "Developer",     "code",    KUI_PALETTE_OFF_GREY },
 };

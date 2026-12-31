@@ -19,6 +19,8 @@ extern "C" {
 #define KGUI_BACKBAR_FADE  20   /**< Under it, the black that fades to the list. */
 #define KGUI_BACKBAR_FOOT  (KGUI_BACKBAR_Y + KGUI_BACKBAR_H_PX + KGUI_BACKBAR_FADE) /**< Where it all ends. */
 
+#define KGUI_BACKBAR_WORDS_W 260 /**< The widest the words go: past it the arrow at their left would stand under the glass's corner. */
+
 /**
  * @brief Make a bar, as wide as the glass, at its top.
  *
@@ -30,6 +32,8 @@ lv_obj_t *kgui_backbar_make(lv_obj_t *parent, lv_event_cb_t on_tap);
 
 /**
  * @brief Say a title: the words are centred, and the arrow is not counted.
+ *
+ * One line, no wider than KGUI_BACKBAR_WORDS_W: longer words end in dots.
  *
  * @param bar   The bar.
  * @param title The words.

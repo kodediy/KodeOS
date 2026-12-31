@@ -43,6 +43,20 @@ run_suite() {
 
 run_suite kgui_group test_kgui_group.c ../kgui_group.c kgui_group_stubs.c "$out/kapp_cat.o"
 run_suite kgui_dtext test_kgui_dtext.c ../kgui_dtext.c
+
+# The kit's own font files, for the tests that measure a word: a font is data,
+# and font_shim/lvgl.h is the part of LVGL that data is written in.
+fonts=""
+for f in body name title display_40 digits_28 digits_34 digits_40; do
+    cc -std=c11 -Ifont_shim -c "$sdk/kui/fonts/src/kui_font_$f.c" -o "$out/font_$f.o"
+    fonts="$fonts $out/font_$f.o"
+done
+# The folders' titles against the narrowest row the list rests with, and
+# against the page's bar.
+run_suite kgui_titles -Ifont_shim -I"$sdk/kbsp/board/include" \
+    -I"$sdk/kdrv/display/include" -I"$sdk/kui/drag/include" test_kgui_titles.c kgui_text_px.c \
+    $fonts ../kgui_group.c kgui_group_stubs.c "$out/kapp_cat.o" ../kgui_motion.c \
+    ../kgui_dtext.c -lm
 # The scenes' English words are a table: no stubs.
 run_suite kgui_scene_label test_kgui_scene_label.c ../kgui_scene_label.c
 # A length of time's words and the step round a setting's: a table, no stubs.
