@@ -192,7 +192,7 @@ void kgui_dtext_name(const char *raw, char *out, size_t cap)
         size_t const tail = sizeof(DT_FILE_TAIL) - 1U;
 
         len = strlen(raw);
-        if ( (tail < len) && (strcmp(&raw[len - tail], DT_FILE_TAIL) == 0) )
+        if ( (tail < len) && (0 == strcmp(&raw[len - tail], DT_FILE_TAIL)) )
         {
             len -= tail;
         }

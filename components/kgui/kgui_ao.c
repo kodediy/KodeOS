@@ -942,9 +942,9 @@ enum {
                                      * service; erased once the C5 meets the minimum */
 #define GUI_NVS_KEY_C5_TAKES "c5_takes" /* u8: how many times the C5 took c5_tried; erased
                                      * with it */
-#define GUI_NVS_KEY_OS_ASKED "os_asked" /* str: the kodeOS version last asked for; erased once
+#define GUI_NVS_KEY_OS_ASKED "os_asked" /**< str: the kodeOS version last asked for; erased once
                                      * the boot it caused is judged */
-#define GUI_NVS_KEY_OS_FAILED "os_failed" /* str: the kodeOS version that did not start: no boot
+#define GUI_NVS_KEY_OS_FAILED "os_failed" /**< str: the kodeOS version that did not start: no boot
                                      * offers it */
 /* The two interface settings - haptic_ui and usb_awake - are bytes in the same namespace, and their keys are spelt in
  * kgui_prefs.h. */
@@ -27525,7 +27525,7 @@ static void gui_os_install(Gui * const me, GuiAsk from)
  */
 static void gui_os_kept(const char *key, char *out, size_t size)
 {
-    if ( khal_nvs_get_str(GUI_NVS_NAMESPACE, key, out, size) != KODE_OK )
+    if ( KODE_OK != khal_nvs_get_str(GUI_NVS_NAMESPACE, key, out, size) )
     {
         out[0] = '\0';
     }
@@ -27576,7 +27576,7 @@ static void gui_os_settled(Gui * const me, uint8_t other)
         KLOG_W(TAG, "update: kodeOS %s did not start; this is %s", asked, running);
         (void)snprintf(me->back_ver, sizeof(me->back_ver), "%s", asked);
         me->back_due = true;
-        if ( khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_OS_FAILED, asked) != KODE_OK )
+        if ( KODE_OK != khal_nvs_set_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_OS_FAILED, asked) )
         {
             KLOG_W(TAG, "update: the version that did not start could not be kept");
         }
@@ -27705,16 +27705,13 @@ static kgui_osrel_glass_t gui_update_glass(Gui const * const me)
 /**
  * @brief Whether the card at boot may rise now.
  * @param me The AO.
- * @return true for a due offer that can be installed, on a free glass.
+ * @return true for a due offer on a free glass.
  */
 static bool gui_update_may_rise(Gui const * const me)
 {
-    kgui_osrel_glass_t const g    = gui_update_glass(me);
-    kgui_osrel_card_t const  card = kgui_osrel_card(me->wifi_linked,
-                                                    kgui_osrel_power_ok(me->soc, me->vbus));
+    kgui_osrel_glass_t const g = gui_update_glass(me);
 
-    return (KGUI_OSREL_CARD_READY == card)
-           && kgui_osrel_offer_may_rise((kgui_osrel_offer_t)me->os_offer, &g);
+    return kgui_osrel_offer_may_rise((kgui_osrel_offer_t)me->os_offer, &g);
 }
 
 /**
@@ -30189,16 +30186,21 @@ static void gui_about_fill(Gui * const me)
             /* The card's one yellow pill, and only while it can act. */
             role = GUI_ACT_PRIMARY;
         }
-        if ( KGUI_OSREL_ROW_OFFLINE == row )
+        if ( (KGUI_OSREL_ROW_OFFLINE == row) || (KGUI_OSREL_ROW_CHARGE == row)
+             || (KGUI_OSREL_ROW_FAILED == row) )
         {
-            /* It opens Wi-Fi: a row with its arrow, and no action yet. */
+            /* It says what it waits for: a row, and no action yet. */
             lv_obj_t * const door = gui_sheet_row_plain(me, "Software update", words,
                                                         KUI_COLOR_SURFACE);
 
             if ( NULL != door )
             {
                 me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_ABOUT_UPDATE;
-                kgui_pagerow_set(door, KGUI_PAGEROW_OPEN, false);
+                if ( KGUI_OSREL_ROW_OFFLINE == row )
+                {
+                    /* It opens Wi-Fi. */
+                    kgui_pagerow_set(door, KGUI_PAGEROW_OPEN, false);
+                }
             }
         }
         else
