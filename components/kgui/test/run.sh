@@ -122,6 +122,8 @@ run_suite kgui_c5up test_kgui_c5up.c ../kgui_c5up.c ../kgui_osrel.c
 # The fault notice: its record, when its card rises and what it offers. The
 # Stopped card's words come from kgui_syscard.h's macros; no SDK header.
 run_suite kgui_fault test_kgui_fault.c ../kgui_fault.c
+# The card of a write and of its failure: what each says and offers.
+run_suite kgui_wcard test_kgui_wcard.c ../kgui_wcard.c
 # The Time page's steps, zones and prompt: the C library's mktime, and
 # the fonts its zones are measured in.
 run_suite kgui_clock -Ifont_shim -I"$sdk/kdrv/clocks/include" test_kgui_clock.c ../kgui_clock.c \

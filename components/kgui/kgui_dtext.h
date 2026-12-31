@@ -58,6 +58,30 @@ void kgui_dtext_meta(const char *category, const char *version, const char *size
                      size_t cap);
 
 /**
+ * @brief Say an internal name as a name: `kody_fight.bin` is `Kody fight`.
+ *
+ * For an app whose data folder gave no name: a `.bin` at the end goes, each
+ * run of dashes, underscores and spaces is one space, and the first letter is
+ * made a capital.
+ *
+ * @param raw The project's name or the file's; NULL reads as "".
+ * @param out Receives the name, terminated; it may not be @p raw.
+ * @param cap Its size.
+ */
+void kgui_dtext_name(const char *raw, char *out, size_t cap);
+
+/**
+ * @brief Whether a name is an internal one: no capital letter and no space.
+ *
+ * A name somebody wrote for a person to read has one or the other, and stays
+ * as it was written.
+ *
+ * @param name The name; NULL is not one.
+ * @return true for a name kgui_dtext_name() should write.
+ */
+bool kgui_dtext_internal(const char *name);
+
+/**
  * @brief What the launcher says when a Remove did not take everything.
  *
  * Reads the status the erase ended with (AppEraseDoneEvt.status, a
