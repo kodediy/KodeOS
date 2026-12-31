@@ -37267,9 +37267,10 @@ static void gui_lp_refusal_say(Gui * const me, bool face)
  * @brief AO_LowPower refused a request, or gave a round up.
  *
  * Only an answer to the facade's own source is this AO's: the Turn off
- * card is the one thing here that asks. The reason is said over the glass at
- * once, or at the wake when the glass is parked (a round that was abandoned has
- * already been through Gui_asleep).
+ * card is the one thing here that asks. The card goes, and it is said at
+ * once - on the face when the card stood on it - or at the wake when the
+ * glass is parked (a round that was abandoned has already been through
+ * Gui_asleep).
  *
  * @param me The AO.
  * @param r  The refusal.
@@ -37285,7 +37286,14 @@ static void gui_lp_refused(Gui * const me, LowPowerRefusedEvt const * const r)
         }
         else
         {
-            gui_lp_refusal_say(me, gui_screen_bare(me, kgui_screen_face));
+            bool const asked = (GUI_SHEET_POWEROFF == me->sheet);
+
+            gui_lp_refusal_say(me, gui_screen_bare(me, kgui_screen_face)
+                                   || (asked && (Q_STATE_CAST(&Gui_sheet_face) == me->super.super.state.fun)));
+            if ( asked )
+            {
+                gui_sheet_close(me);
+            }
         }
     }
 }
