@@ -202,22 +202,6 @@ void kgui_pagerow_set(lv_obj_t *row, kgui_pagerow_kind_t kind, bool on)
     }
 }
 
-void kgui_pagerow_long_name(lv_obj_t *row)
-{
-    lv_obj_t *mark = NULL;
-
-    if ( NULL == row )
-    {
-        return;
-    }
-    mark = lv_obj_find_by_name(row, PAGEROW_MARK);
-    pagerow_words_end(row, "name", KGUI_PAGEROW_READ_END);
-    if ( NULL != mark )
-    {
-        lv_obj_set_y(mark, KGUI_PAGEROW_MARK_LOW_Y);
-    }
-}
-
 void kgui_pagerow_action(lv_obj_t *row, lv_color_t ground, lv_color_t ink, bool two)
 {
     lv_obj_t * name = NULL;

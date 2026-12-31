@@ -250,11 +250,6 @@ void kgui_clockset_close(void)
     (void)memset(&s_set, 0, sizeof(s_set));
 }
 
-bool kgui_clockset_is_open(void)
-{
-    return NULL != s_set.root;
-}
-
 void kgui_clockset_show(struct tm const *t, kgui_clock_field_t picked)
 {
     char words[CLOCKSET_PARTS][CLOCKSET_WORD_MAX];

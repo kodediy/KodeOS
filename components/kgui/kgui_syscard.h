@@ -28,7 +28,6 @@ extern "C" {
 #define KGUI_WHY_NETWORK       "No connection."         /**< The network is down or did not answer. */
 #define KGUI_WHY_DAMAGED       "The file is damaged."   /**< The file does not read as what it says it is. */
 #define KGUI_WHY_DEVICE        "Made for another device." /**< The image is another chip's. */
-#define KGUI_WHY_POWER         "Battery too low."       /**< There is not the charge to do it. */
 #define KGUI_WHY_BUSY          "Busy. Try again."       /**< Its owner was taken by other work. */
 
 /* ---- The app that stopped -------------------------------------------------- */

@@ -58,13 +58,6 @@ bool kgui_clockset_open(lv_obj_t *card, kgui_clockset_tap_fn tap);
 void kgui_clockset_close(void);
 
 /**
- * @brief Whether the page stands on a card.
- *
- * @return true while its objects exist.
- */
-bool kgui_clockset_is_open(void);
-
-/**
  * @brief Show a reading and which part of it is picked.
  *
  * @param t      The local time; its hour, minute, day, month and year are read.
