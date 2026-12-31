@@ -24,6 +24,7 @@ extern "C" {
 
 #define KGUI_PAGEROW_MARK_CX    362  /**< The arrow's and the tick's middle, across the glass, in pixels. */
 #define KGUI_PAGEROW_MARK_PX    30   /**< Their side. */
+#define KGUI_PAGEROW_MARK_LOW_Y 50   /**< The arrow's top beside the second line, under a name that takes the whole row. */
 #define KGUI_PAGEROW_TEXT_END   340  /**< Where the words of a row with an arrow or a tick end, in pixels. */
 #define KGUI_PAGEROW_SWITCH_X   312  /**< The switch's left edge. */
 #define KGUI_PAGEROW_SWITCH_W   72   /**< The switch's width. */
@@ -63,6 +64,16 @@ int32_t kgui_pagerow_text_end(kgui_pagerow_kind_t kind);
  *             the disc is blue, the switch is on and the tick shows.
  */
 void kgui_pagerow_set(lv_obj_t *row, kgui_pagerow_kind_t kind, bool on);
+
+/**
+ * @brief Give a name that does not fit beside the arrow the whole row: the
+ *        arrow goes down beside the second line.
+ *
+ * After kgui_pagerow_set(), on a row that opens a page.
+ *
+ * @param row The row; NULL does nothing.
+ */
+void kgui_pagerow_long_name(lv_obj_t *row);
 
 /**
  * @brief Dress a row as an action: a capsule across the page with its words
