@@ -120,8 +120,10 @@ run_suite kgui_c5up test_kgui_c5up.c ../kgui_c5up.c ../kgui_osrel.c
 # The fault notice: its record, when its card rises and what it offers. The
 # Stopped card's words come from kgui_syscard.h's macros; no SDK header.
 run_suite kgui_fault test_kgui_fault.c ../kgui_fault.c
-# The Time page's steps, zones and prompt: the C library's mktime and nothing else.
-run_suite kgui_clock -I"$sdk/kdrv/clocks/include" test_kgui_clock.c ../kgui_clock.c
+# The Time page's steps, zones and prompt: the C library's mktime, and
+# the fonts its zones are measured in.
+run_suite kgui_clock -Ifont_shim -I"$sdk/kdrv/clocks/include" test_kgui_clock.c ../kgui_clock.c \
+    kgui_text_px.c $fonts
 # The spaces a typed name loses at both ends.
 run_suite kgui_trim test_kgui_trim.c ../kgui_trim.c
 # What the Self-test page says about a run: counts in, words out.

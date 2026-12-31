@@ -38,7 +38,7 @@ extern "C" {
 /** Minutes in an hour. */
 #define KGUI_CLOCK_MINUTES   60
 /** How many zones the Time page offers, west to east. */
-#define KGUI_CLOCK_ZONES     21U
+#define KGUI_CLOCK_ZONES     22U
 
 /** The zone a board with nothing stored runs in: the board's own UTC. */
 #define KGUI_CLOCK_ZONE_UTC  "UTC0"
@@ -141,6 +141,22 @@ const char *kgui_clock_zone_tz(uint8_t at);
  * @return The new zone's place, round both ways.
  */
 uint8_t kgui_clock_zone_step(const char *tz, int8_t dir);
+
+/**
+ * @brief The time of day it is in a zone.
+ *
+ * Worked out from the string, without the C library's zone: the clock goes on
+ * in its own while a list of zones shows the hour in every one. It reads what
+ * the table's strings are written in: a name, an offset and, for a place with
+ * summer time, its name and the two days it changes on as "Mm.w.d/time".
+ *
+ * @param tz     A POSIX TZ string; empty is UTC.
+ * @param utc_s  The second, UTC, from 1970 on.
+ * @param minute Receives the minute of the day there, 0 to 1439.
+ * @return true when @p minute was written; false for a string written in any
+ *         other way, or a second before 1970.
+ */
+bool kgui_clock_zone_minute(const char *tz, int64_t utc_s, int32_t *minute);
 
 /* ---- The face ---- */
 

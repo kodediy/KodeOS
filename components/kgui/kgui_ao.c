@@ -28949,6 +28949,36 @@ static const char *gui_zone_name(Gui const * const me, uint8_t item)
 }
 
 /**
+ * @brief The time it is in one row of the Time zone list.
+ *
+ * In 24 hours, as the Time page's rows.
+ *
+ * @param me   The AO.
+ * @param item The row's place.
+ * @param out  Receives "HH:MM".
+ * @param cap  Its size.
+ * @return false while the clock was never told the time.
+ */
+static bool gui_zone_value(Gui const * const me, uint8_t item, char *out, size_t cap)
+{
+    int32_t minute = 0;
+    bool    known  = khal_time_wall_known();
+
+    (void)me;
+    if ( known )
+    {
+        known = kgui_clock_zone_minute(kgui_clock_zone_tz(item),
+                                       (int64_t)(khal_time_wall_us() / GUI_US_PER_S), &minute);
+    }
+    if ( known )
+    {
+        (void)snprintf(out, cap, "%02d:%02d", (int)(minute / KGUI_CLOCK_MINUTES),
+                       (int)(minute % KGUI_CLOCK_MINUTES));
+    }
+    return known;
+}
+
+/**
  * @brief Run the clock in the zone picked in the Time zone list.
  *
  * The answer repaints what shows the zone (gui_zone_take()). What the clock
@@ -28964,7 +28994,7 @@ static bool gui_zone_pick(Gui * const me, uint8_t item)
     return gui_zone_ask(me, kgui_clock_zone_tz(item));
 }
 
-/** @brief The Time zone list, opened by the Time page's row. */
+/** @brief The Time zone list, opened by the Time page's row and by the face's pill. */
 static const GuiChoice s_zone_choice = {
     .back    = { GUI_SHEET_CHOICE, GUI_SHEET_TIME, (uint16_t)GUI_TAG_TIME_ZONE, "Time" },
     .title   = "Time zone",
@@ -28973,7 +29003,8 @@ static const GuiChoice s_zone_choice = {
     .count   = &gui_zone_count,
     .chosen  = &gui_zone_chosen,
     .name    = &gui_zone_name,
-    .value   = NULL,
+    .live    = true,
+    .value   = &gui_zone_value,
     .pick    = &gui_zone_pick,
 };
 
@@ -33912,8 +33943,8 @@ static void on_face_loaded(lv_event_t *e)
 }
 
 /**
- * @brief A yellow pill is up: the tap or the top button opens the Time page,
- *        whichever of the two it is.
+ * @brief A yellow pill is up: the tap or the top button opens what it asks
+ *        for, the Time page or the list of zones.
  *
  * @param me The AO.
  * @return true when the press was the pill's.
@@ -33926,15 +33957,17 @@ static bool gui_face_prompt_open(Gui * const me)
 
     if ( KGUI_CLOCK_ASK_NONE != ask )
     {
-        const char *what = "zone";
-
+        me->prompt_open = true;
         if ( KGUI_CLOCK_ASK_TIME == ask )
         {
-            what = "time";
+            KLOG_N(TAG, "face: the yellow pill asks for the time");
+            gui_sheet_open_kind(me, GUI_SHEET_TIME);
         }
-        KLOG_N(TAG, "face: the yellow pill asks for the %s", what);
-        me->prompt_open = true;
-        gui_sheet_open_kind(me, GUI_SHEET_TIME);
+        else
+        {
+            KLOG_N(TAG, "face: the yellow pill asks for the zone");
+            gui_zone_open(me);
+        }
     }
     return KGUI_CLOCK_ASK_NONE != ask;
 }
@@ -34686,6 +34719,14 @@ static void gui_zone_take(Gui * const me, KodeConfigAnsEvt const * const a)
             gui_sheet_row_sub(me,
                               gui_sheet_find(me, (uint16_t)GUI_TAG_TIME_ZONE),
                               kgui_clock_zone_label(me->zone));
+        }
+        else if ( (GUI_SHEET_CHOICE == me->sheet) && (&s_zone_choice == me->choice) )
+        {
+            gui_choice_refresh(me);
+        }
+        else
+        {
+            /* Nothing else that is up says the zone. */
         }
     }
 }

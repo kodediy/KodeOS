@@ -21,6 +21,28 @@
 /** ...unless it is divisible by this as well. */
 #define CLOCK_LEAP_400     400
 
+/** Seconds in a minute, an hour and a day. */
+#define CLOCK_MINUTE_S     60
+#define CLOCK_HOUR_S       3600    /**< An hour. */
+#define CLOCK_DAY_S        86400   /**< A day. */
+/** The year days are counted from. */
+#define CLOCK_EPOCH_YEAR   1970
+/** 1970-01-01's day of the week, Sunday being 0. */
+#define CLOCK_EPOCH_WDAY   4
+#define CLOCK_YEAR_DAYS    365     /**< Days in a common year. */
+#define CLOCK_WEEK_DAYS    7       /**< Days in a week. */
+/** When the clocks change, for a rule that does not say: two in the morning. */
+#define CLOCK_RULE_TIME_S  (2 * CLOCK_HOUR_S)
+#define CLOCK_NUMBER_MAX   999     /**< No number in a TZ string is larger. */
+
+/** @brief The day a zone's clocks change on: "Mm.w.d/time". */
+typedef struct {
+    int32_t month;   /**< 1 to 12. */
+    int32_t week;    /**< Which of the month's, 5 for the last. */
+    int32_t wday;    /**< The day of the week, Sunday being 0. */
+    int32_t time_s;  /**< The local second of that day. */
+} clock_rule_t;
+
 /** @brief One zone: the words its row shows and the POSIX TZ string. */
 typedef struct {
     const char *label;  /**< The row's words and the log's. */
@@ -46,7 +68,8 @@ static const clock_zone_t s_zones[] = {
     { "Madrid, Paris",    "CET-1CEST,M3.5.0,M10.5.0/3"   },
     { "Athens",           "EET-2EEST,M3.5.0/3,M10.5.0/4" },
     { "Johannesburg",     "SAST-2"                       },
-    { "Istanbul, Moscow", "<+03>-3"                      },
+    { "Istanbul",         "<+03>-3"                      },
+    { "Moscow",           "MSK-3"                        },
     { "Dubai",            "<+04>-4"                      },
     { "Mumbai",           "IST-5:30"                     },
     { "Bangkok",          "<+07>-7"                      },
@@ -273,6 +296,272 @@ const char *kgui_clock_zone_tz(uint8_t at)
         tz = s_zones[at].tz;
     }
     return tz;
+}
+
+/**
+ * @brief Pass over a zone's name: letters, or anything between < and >.
+ *
+ * @param at Where to read; moves past the name.
+ * @return true when there was one.
+ */
+static bool clock_tz_name(const char **at)
+{
+    const char *p     = *at;
+    bool        named = false;
+
+    if ( '<' == *p )
+    {
+        while ( ('\0' != *p) && ('>' != *p) )
+        {
+            ++p;
+        }
+        if ( '>' == *p )
+        {
+            ++p;
+            named = true;
+        }
+    }
+    else
+    {
+        while ( (('A' <= *p) && ('Z' >= *p)) || (('a' <= *p) && ('z' >= *p)) )
+        {
+            ++p;
+            named = true;
+        }
+    }
+    *at = p;
+    return named;
+}
+
+/**
+ * @brief Read a whole number.
+ *
+ * @param at Where to read; moves past it.
+ * @param n  Receives it.
+ * @return true when there was one, CLOCK_NUMBER_MAX at the most.
+ */
+static bool clock_tz_number(const char **at, int32_t *n)
+{
+    const char *p    = *at;
+    int32_t     v    = 0;
+    bool        read = false;
+
+    while ( ('0' <= *p) && ('9' >= *p) && (CLOCK_NUMBER_MAX >= v) )
+    {
+        v = (v * 10) + ((int32_t)*p - (int32_t)'0');
+        ++p;
+        read = true;
+    }
+    *at = p;
+    *n  = v;
+    return read && (CLOCK_NUMBER_MAX >= v);
+}
+
+/**
+ * @brief Read a time: "[+-]h[:m[:s]]".
+ *
+ * @param at  Where to read; moves past it.
+ * @param sec Receives it, in seconds.
+ * @return true when there was one.
+ */
+static bool clock_tz_time(const char **at, int32_t *sec)
+{
+    const char *p    = *at;
+    int32_t     sign = 1;
+    int32_t     unit = CLOCK_HOUR_S;
+    int32_t     n    = 0;
+    int32_t     sum  = 0;
+    bool        ok   = false;
+
+    if ( ('-' == *p) || ('+' == *p) )
+    {
+        if ( '-' == *p )
+        {
+            sign = -1;
+        }
+        ++p;
+    }
+    ok = clock_tz_number(&p, &n);
+    sum = n * unit;
+    while ( ok && (':' == *p) && (1 < unit) )
+    {
+        ++p;
+        unit = unit / CLOCK_MINUTE_S;
+        ok   = clock_tz_number(&p, &n);
+        sum += n * unit;
+    }
+    *at  = p;
+    *sec = sign * sum;
+    return ok;
+}
+
+/**
+ * @brief Read a day the clocks change on: ",Mm.w.d[/time]".
+ *
+ * @param at   Where to read; moves past it.
+ * @param rule Receives it.
+ * @return true when there was one that names a day.
+ */
+static bool clock_tz_rule(const char **at, clock_rule_t *rule)
+{
+    const char *p  = *at;
+    bool        ok = false;
+
+    rule->time_s = CLOCK_RULE_TIME_S;
+    if ( (',' == p[0]) && ('M' == p[1]) )
+    {
+        p = &p[2];
+        ok = clock_tz_number(&p, &rule->month) && ('.' == *p);
+        if ( ok )
+        {
+            ++p;
+            ok = clock_tz_number(&p, &rule->week) && ('.' == *p);
+        }
+        if ( ok )
+        {
+            ++p;
+            ok = clock_tz_number(&p, &rule->wday);
+        }
+        if ( ok && ('/' == *p) )
+        {
+            ++p;
+            ok = clock_tz_time(&p, &rule->time_s);
+        }
+    }
+    *at = p;
+    return ok && (1 <= rule->month) && (KGUI_CLOCK_MONTHS >= rule->month)
+           && (1 <= rule->week) && (5 >= rule->week) && (CLOCK_WEEK_DAYS > rule->wday);
+}
+
+/**
+ * @brief The days from 1970 to a year's first.
+ *
+ * @param year The year, 1970 or later.
+ * @return How many.
+ */
+static int32_t clock_year_day(int32_t year)
+{
+    int32_t const was  = year - 1;
+    int32_t const base = CLOCK_EPOCH_YEAR - 1;
+
+    return ((year - CLOCK_EPOCH_YEAR) * CLOCK_YEAR_DAYS)
+           + ((was / CLOCK_LEAP_EVERY) - (base / CLOCK_LEAP_EVERY))
+           - ((was / CLOCK_LEAP_CENTURY) - (base / CLOCK_LEAP_CENTURY))
+           + ((was / CLOCK_LEAP_400) - (base / CLOCK_LEAP_400));
+}
+
+/**
+ * @brief The second a rule's change comes, in one year.
+ *
+ * @param rule  The rule.
+ * @param year  The year.
+ * @param off_s What the clocks there are behind UTC until then.
+ * @return The second, UTC.
+ */
+static int64_t clock_rule_utc(clock_rule_t const *rule, int32_t year, int32_t off_s)
+{
+    static int32_t const BEFORE[KGUI_CLOCK_MONTHS + 1] = {
+        0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365
+    };
+    int32_t const leap  = clock_year_day(year + 1) - clock_year_day(year) - CLOCK_YEAR_DAYS;
+    int32_t       first = clock_year_day(year) + BEFORE[rule->month - 1];
+    int32_t       last  = clock_year_day(year) + BEFORE[rule->month] - 1;
+    int32_t       day;
+
+    if ( (CLOCK_FEB + 1) < rule->month )
+    {
+        first += leap;
+    }
+    if ( CLOCK_FEB < rule->month )
+    {
+        last += leap;
+    }
+    day = first + (((rule->wday - ((first + CLOCK_EPOCH_WDAY) % CLOCK_WEEK_DAYS)) + CLOCK_WEEK_DAYS)
+                   % CLOCK_WEEK_DAYS);
+    day += (rule->week - 1) * CLOCK_WEEK_DAYS;
+    if ( last < day )
+    {
+        /* The fifth of a month with four is its last. */
+        day -= CLOCK_WEEK_DAYS;
+    }
+    return ((int64_t)day * CLOCK_DAY_S) + rule->time_s + off_s;
+}
+
+/**
+ * @brief Whether a zone is on its summer time.
+ *
+ * @param from  The day it starts.
+ * @param to    The day it ends; before @p from in the south.
+ * @param std_s What the clocks are behind UTC out of it.
+ * @param dst_s And in it.
+ * @param utc_s The second, UTC.
+ * @return true from the one change to the other.
+ */
+static bool clock_summer(clock_rule_t const *from, clock_rule_t const *to, int32_t std_s,
+                         int32_t dst_s, int64_t utc_s)
+{
+    int32_t const today = (int32_t)((utc_s - std_s) / CLOCK_DAY_S);
+    int32_t       year  = CLOCK_EPOCH_YEAR + (today / (CLOCK_YEAR_DAYS + 1));
+    int64_t       start;
+    int64_t       end;
+    bool          on;
+
+    while ( clock_year_day(year + 1) <= today )
+    {
+        ++year;
+    }
+    start = clock_rule_utc(from, year, std_s);
+    end   = clock_rule_utc(to, year, dst_s);
+    if ( start < end )
+    {
+        on = (start <= utc_s) && (end > utc_s);
+    }
+    else
+    {
+        on = (start <= utc_s) || (end > utc_s);
+    }
+    return on;
+}
+
+bool kgui_clock_zone_minute(const char *tz, int64_t utc_s, int32_t *minute)
+{
+    const char *p     = tz;
+    int32_t     std_s = 0;
+    int32_t     off_s = 0;
+    bool        ok    = false;
+
+    if ( (NULL == tz) || (NULL == minute) || ((int64_t)CLOCK_DAY_S > utc_s) )
+    {
+        return false;
+    }
+    if ( '\0' == *p )
+    {
+        p = KGUI_CLOCK_ZONE_UTC;
+    }
+    ok    = clock_tz_name(&p) && clock_tz_time(&p, &std_s);
+    off_s = std_s;
+    if ( ok && ('\0' != *p) )
+    {
+        clock_rule_t from  = { 0, 0, 0, 0 };
+        clock_rule_t to    = { 0, 0, 0, 0 };
+        int32_t      dst_s = std_s - CLOCK_HOUR_S;
+
+        ok = clock_tz_name(&p);
+        if ( ok && (',' != *p) )
+        {
+            ok = clock_tz_time(&p, &dst_s);
+        }
+        ok = ok && clock_tz_rule(&p, &from) && clock_tz_rule(&p, &to) && ('\0' == *p);
+        if ( ok && clock_summer(&from, &to, std_s, dst_s, utc_s) )
+        {
+            off_s = dst_s;
+        }
+    }
+    if ( ok )
+    {
+        *minute = (int32_t)(((utc_s - off_s) % CLOCK_DAY_S) / CLOCK_MINUTE_S);
+    }
+    return ok;
 }
 
 uint8_t kgui_clock_zone_step(const char *tz, int8_t dir)
