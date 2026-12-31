@@ -16,6 +16,7 @@ idf_component_register(
          "kgui_c5up.c"
          "kgui_charge.c"
          "kgui_clock.c"
+         "kgui_compass.c"
          "kgui_edge.c"
          "kgui_fault.c"
          "kgui_frames.c"

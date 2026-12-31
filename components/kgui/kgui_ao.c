@@ -45,6 +45,7 @@
 #include "kgui_frames.h"   /* the motions, timed by the frames handed to the panel */
 #include "kgui_curtain.h"  /* the settings curtain: two still pictures and their objects */
 #include "kgui_hint.h"     /* the hint: a few words over the top band's rows */
+#include "kgui_compass.h"  /* how the Dot's own magnets are learnt, for the compass */
 #include "kgui_kody_rest.h"
 #include "kgui_wface.h"    /* whose face the card of a write about no row wears */
 #include "kgui_rest.h"     /* the Lock at Rest: its numbers and the burn-in cycle */
@@ -66,6 +67,7 @@
 #include "kgui_group.h"    /* the groups: the apps filed by their first category */
 #include "kgui_backbar.h"
 #include "kgui_folder_art.h" /* the folders' drawings */
+#include "kgui_glyphs.h"   /* the glyphs the kit has not got: the compass's pin */
 #include "kgui_details.h" /* an app's details and the cards that remove it */
 #include "kgui_dtext.h"    /* the words of the details: size, build date, the line under the name */
 #include "kgui_icon.h"     /* an app's icon as an object, for the launch */
@@ -1449,6 +1451,7 @@ typedef enum {
 #define GUI_TAG_SCREEN_3V3     7U   /* J3's 3.3 V, a switch                 */
 #define GUI_TAG_SCREEN_5V      8U   /* J3's 5 V, a switch                   */
 #define GUI_TAG_SCREEN_USB     9U   /* Stay awake on USB, a switch          */
+#define GUI_TAG_SCREEN_COMPASS 10U  /* the compass, calibrated by hand      */
 #define GUI_TAG_WIFI_SWITCH   30U   /* the WiFi service, on or off          */
 #define GUI_TAG_WIFI_LINKED   31U   /* the network this board is on         */
 #define GUI_TAG_WIFI_CHANNEL  32U   /* whether the Kode channel is joined   */
@@ -2586,6 +2589,15 @@ typedef struct {
                                       *   while the time is unknown
                                       *   (gui_time_fill(), gui_more_fill(),
                                       *   gui_time_follow()).                */
+    kgui_compass_t compass;         /**< The Dot's own magnets, as they are
+                                      *   learnt (gui_compass_tick()).       */
+    bool      compass_field;        /**< The field is to be read after the
+                                      *   acceleration that was asked.       */
+    bool      compass_judge;        /**< The stored calibration was asked to
+                                      *   judge the readings against.        */
+    bool      compass_has;          /**< One is stored, as last heard.       */
+    bool      compass_by_hand;      /**< The one being stored was by hand.   */
+    uint8_t   compass_pct;          /**< What its row says of one by hand.   */
     uint8_t   off_mode;             /**< The red arc: GUI_OFF_IDLE, _FILL or
                                       *   _EMPTY (gui_off_arc_tick()).      */
     uint16_t  off_pm;               /**< The share of the arc drawn, in
@@ -3637,6 +3649,12 @@ static void gui_door_log(const char *from, const char *to, const char *why);
 static void gui_screen_enter(lv_obj_t *scr);
 static bool gui_curtain_is_face(GuiCurtainKind kind);
 static void gui_idle_rearm(Gui * const me);
+static void gui_compass_tick(Gui * const me);
+static void gui_compass_felt(Gui * const me, kode_sys_imu_answer_t const * const a);
+static void gui_compass_field(Gui * const me, kode_sys_mag_answer_t const * const a);
+static void gui_compass_stored(Gui * const me, kode_sys_mag_cal_answer_t const * const a);
+static void gui_compass_act(Gui * const me);
+static void gui_compass_words(Gui const * const me, char *out, size_t cap);
 static void gui_idle_check(Gui * const me);
 static void gui_bot_track(Gui * const me, ButtonEvt const * const b);
 static void gui_btn_track(Gui * const me, ButtonEvt const * const b);
@@ -35169,6 +35187,14 @@ static void gui_screen_act(Gui * const me, uint16_t tag, int8_t step)
             }
             break;
         }
+        case GUI_TAG_SCREEN_COMPASS: {
+            changed = (0 == step);
+            if ( changed )
+            {
+                gui_compass_act(me);
+            }
+            break;
+        }
         default: {
             changed = false;
             break;
@@ -35347,8 +35373,8 @@ static void gui_screen_row(Gui * const me, uint16_t tag, const char *name,
 
 /**
  * @brief The Screen card's settings after the brightness and the auto-lock:
- *        Rest after, Turn off after, Kody's scene, Haptics, Motion and
- *        Stay awake on USB.
+ *        Rest after, Turn off after, Kody's scene, Haptics, Motion,
+ *        Stay awake on USB and the compass.
  *
  * Each row says its value in the second line; a switch wears Kody blue when it
  * is on and says "On", so colour is never the only sign. The card scrolls.
@@ -35360,6 +35386,7 @@ static void gui_screen_row(Gui * const me, uint16_t tag, const char *name,
 static void gui_screen_fill_more(Gui * const me)
 {
     uint32_t const asleep = (GUI_SLEEP_LOCK == me->sleep_s) ? me->lock_s : me->sleep_s;
+    char           compass[GUI_MORE_VALUE_MAX];
 
     gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_REST, "Sleep after",
                    gui_lock_choice(asleep)->label, false, false,
@@ -35379,6 +35406,213 @@ static void gui_screen_fill_more(Gui * const me)
     gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_USB, "While charging",
                    me->usb_awake ? "Stays awake" : "Sleeps", me->usb_awake, true,
                    &kui_glyph_cup_28);
+    gui_compass_words(me, compass, sizeof(compass));
+    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_COMPASS, "Compass", compass, false, false,
+                   &kgui_glyph_pin_40);
+    /* Its answer writes the row again (gui_compass_stored()). */
+    (void)kode_sys_mag_cal_get(&me->super);
+}
+
+/* ---- The compass: the Dot's own magnets, learnt as it is used --------------- */
+
+/**
+ * @brief What the compass's row says under its name.
+ * @param me  The AO.
+ * @param out Receives the words.
+ * @param cap Its size.
+ */
+static void gui_compass_words(Gui const * const me, char *out, size_t cap)
+{
+    if ( KGUI_COMPASS_HAND_TURNING == me->compass.hand )
+    {
+        (void)snprintf(out, cap, "Turn it every way, %u %%", (unsigned)me->compass_pct);
+    }
+    else if ( KGUI_COMPASS_HAND_LATE == me->compass.hand )
+    {
+        (void)snprintf(out, cap, "Try away from metal");
+    }
+    else if ( me->compass_has )
+    {
+        (void)snprintf(out, cap, "Calibrated");
+    }
+    else
+    {
+        (void)snprintf(out, cap, "Not calibrated");
+    }
+}
+
+/** @brief Write the compass's row again, when Settings is up. */
+static void gui_compass_say(Gui * const me)
+{
+    char line[GUI_MORE_VALUE_MAX];
+
+    if ( GUI_SHEET_MORE == me->sheet )
+    {
+        gui_compass_words(me, line, sizeof(line));
+        gui_sheet_row_sub(me, gui_sheet_find(me, (uint16_t)GUI_TAG_SCREEN_COMPASS), line);
+    }
+}
+
+/**
+ * @brief The compass's row was pressed: start a calibration by hand, or give it up.
+ * @param me The AO.
+ */
+static void gui_compass_act(Gui * const me)
+{
+    bool const start = (KGUI_COMPASS_HAND_TURNING != me->compass.hand);
+
+    kgui_compass_hand(&me->compass, khal_time_ms(), start);
+    me->compass_pct = 0U;
+    gui_compass_say(me);
+}
+
+/**
+ * @brief Ask the two chips when the learning wants them (kgui_compass.h).
+ *
+ * Only with the glass lit: at Rest, and through a write, the chips are left
+ * alone. A calibration by hand lasts as long as its row is on the glass, which
+ * does not lock meanwhile: the Dot is being turned, not touched.
+ *
+ * @param me The AO.
+ */
+static void gui_compass_tick(Gui * const me)
+{
+    uint32_t const      now = khal_time_ms();
+    kgui_compass_hand_t was;
+    kgui_compass_ask_t  ask;
+
+    if ( me->at_rest || me->writing || (!kode_up()) )
+    {
+        return;
+    }
+    if ( (KGUI_COMPASS_HAND_NONE != me->compass.hand) && (GUI_SHEET_MORE != me->sheet) )
+    {
+        kgui_compass_hand(&me->compass, now, false);
+    }
+    was = me->compass.hand;
+    ask = kgui_compass_ask(&me->compass, now);
+    if ( KGUI_COMPASS_HAND_TURNING == me->compass.hand )
+    {
+        gui_idle_rearm(me);
+    }
+    else if ( KGUI_COMPASS_HAND_TURNING == was )
+    {
+        KLOG_N(TAG, "compass: no answer by hand; the readings do not agree");
+        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        gui_compass_say(me);
+    }
+    else
+    {
+        /* Nobody calibrates by hand. */
+    }
+    if ( KGUI_COMPASS_ASK_NONE != ask )
+    {
+        me->compass_field = (KGUI_COMPASS_ASK_BOTH == ask);
+        /* Refused while the last one is unanswered: the next look asks again. */
+        (void)kode_sys_imu_read(&me->super);
+    }
+}
+
+/**
+ * @brief The acceleration came: read the field of the same moment, when it is wanted.
+ * @param me The AO.
+ * @param a  The answer.
+ */
+static void gui_compass_felt(Gui * const me, kode_sys_imu_answer_t const * const a)
+{
+    if ( (uint8_t)KODE_OK == a->rc )
+    {
+        kgui_compass_felt(&me->compass, a->sample.a_mg, khal_time_ms());
+        if ( me->compass_field )
+        {
+            (void)kode_sys_mag_read(&me->super);
+        }
+    }
+}
+
+/**
+ * @brief The field came: when the readings may be worth storing, ask what is stored.
+ * @param me The AO.
+ * @param a  The answer.
+ */
+static void gui_compass_field(Gui * const me, kode_sys_mag_answer_t const * const a)
+{
+    if ( ((uint8_t)KODE_OK == a->rc)
+        && kgui_compass_field(&me->compass, a->mg, khal_time_ms()) )
+    {
+        me->compass_judge = (KODE_OK == kode_sys_mag_cal_get(&me->super));
+    }
+    if ( KGUI_COMPASS_HAND_TURNING == me->compass.hand )
+    {
+        uint8_t const pct = kgui_compass_hand_percent(&me->compass);
+
+        if ( pct > me->compass_pct )
+        {
+            me->compass_pct = pct;
+            gui_compass_say(me);
+        }
+    }
+}
+
+/**
+ * @brief The stored calibration came, or one was stored.
+ *
+ * Judged against what is stored at that moment, so one that an app or the
+ * console stored meanwhile counts.
+ *
+ * @param me The AO.
+ * @param a  The answer.
+ */
+static void gui_compass_stored(Gui * const me, kode_sys_mag_cal_answer_t const * const a)
+{
+    bool const ok = ((uint8_t)KODE_OK == a->rc);
+
+    if ( ok && (KODE_SYS_MAG_CAL_GET == a->op) )
+    {
+        me->compass_has = a->present;
+        if ( me->compass_judge )
+        {
+            bool const          hand = (KGUI_COMPASS_HAND_TURNING == me->compass.hand);
+            float const         doubt = me->compass.iron.doubt_mg;
+            kdrv_qmc5883p_cal_t cal;
+            kode_sys_mag_corr_t corr;
+
+            (void)memcpy(&cal, &a->corr, sizeof(cal));
+            if ( kgui_compass_settle(&me->compass, khal_time_ms(), a->present, &cal) )
+            {
+                (void)memcpy(&corr, &cal, sizeof(corr));
+                me->compass_by_hand = hand;
+                KLOG_N(TAG, "compass: storing %d %d %d mG, doubt %d mG",
+                       (int)cal.offset_mg[0], (int)cal.offset_mg[1], (int)cal.offset_mg[2],
+                       (int)lrintf(doubt));
+                if ( KODE_OK != kode_sys_mag_cal_set(&me->super, &corr) )
+                {
+                    KLOG_W(TAG, "compass: AO_Imu is busy; the calibration is lost");
+                }
+            }
+        }
+    }
+    else if ( KODE_SYS_MAG_CAL_SET == a->op )
+    {
+        me->compass_has = me->compass_has || ok;
+        if ( me->compass_by_hand )
+        {
+            if ( ok )
+            {
+                (void)kgui_haptic_play(KGUI_HAPTIC_MARK);
+            }
+            else
+            {
+                (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+            }
+        }
+    }
+    else
+    {
+        /* A get that failed: the next reading asks again. */
+    }
+    me->compass_judge = false;
+    gui_compass_say(me);
 }
 
 #if CONFIG_KODEOS_CONSOLE
@@ -37426,6 +37660,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             gui_list_tick(me);
             gui_meta_tick(me);
             gui_face_ready_tick(me);
+            gui_compass_tick(me);
             /* The pass itself, timed, and whether it drew - for the debug
              * log's numbers (gui_pass_measure()). It answers how long until
              * LVGL's next timer is due, which is when the next pass goes. */
@@ -37810,6 +38045,21 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
              * is not the face, Apps or Settings, which say it themselves:
              * it is said on the way into the next of them. */
             me->card_full_due = true;
+            status = Q_HANDLED();
+            break;
+        }
+        case IMU_SAMPLE_RSP_SIG: {
+            gui_compass_felt(me, Q_EVT_CAST(kode_sys_imu_answer_t));
+            status = Q_HANDLED();
+            break;
+        }
+        case MAG_SAMPLE_RSP_SIG: {
+            gui_compass_field(me, Q_EVT_CAST(kode_sys_mag_answer_t));
+            status = Q_HANDLED();
+            break;
+        }
+        case MAG_CAL_RSP_SIG: {
+            gui_compass_stored(me, Q_EVT_CAST(kode_sys_mag_cal_answer_t));
             status = Q_HANDLED();
             break;
         }

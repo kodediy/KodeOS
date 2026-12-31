@@ -125,3 +125,7 @@ run_suite kgui_shelf -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
 # Where a list stands.
 run_suite kgui_motion -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
     -I"$sdk/kui/drag/include" test_kgui_motion.c ../kgui_motion.c -lm
+
+# What of the compass is learnt and stored, on the SDK's own fit of the magnets.
+run_suite kgui_compass -I"$sdk/kdrv/motion/include" -I"$sdk/kbsp/board/include" \
+    test_kgui_compass.c ../kgui_compass.c "$sdk/kdrv/motion/src/kcompass_iron.c" -lm
