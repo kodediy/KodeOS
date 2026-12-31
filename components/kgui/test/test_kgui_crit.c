@@ -120,6 +120,26 @@ void test_a_refusal_to_turn_off_tells_the_cable_from_the_rest(void)
     TEST_ASSERT_EQUAL_INT(KGUI_OFF_NO_OTHER, kgui_off_no(NULL));
 }
 
+void test_a_page_left_alone_sleeps_unless_it_is_busy(void)
+{
+    TEST_ASSERT_TRUE(kgui_sheet_sleeps(false, false, true, false));
+    TEST_ASSERT_FALSE(kgui_sheet_sleeps(false, false, true, true));
+}
+
+void test_a_card_nobody_asked_for_and_the_critical_one_sleep(void)
+{
+    TEST_ASSERT_TRUE(kgui_sheet_sleeps(true, false, false, false));
+    TEST_ASSERT_TRUE(kgui_sheet_sleeps(false, true, false, false));
+    TEST_ASSERT_TRUE(kgui_sheet_sleeps(false, true, false, true));
+}
+
+/* A question, the keypad. */
+void test_any_other_sheet_holds_the_glass(void)
+{
+    TEST_ASSERT_FALSE(kgui_sheet_sleeps(false, false, false, false));
+    TEST_ASSERT_FALSE(kgui_sheet_sleeps(false, false, false, true));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -133,5 +153,8 @@ int main(void)
     RUN_TEST(test_crit_is_due_again_once_the_cable_goes_out);
     RUN_TEST(test_crit_is_never_due_with_no_cell_seen);
     RUN_TEST(test_a_refusal_to_turn_off_tells_the_cable_from_the_rest);
+    RUN_TEST(test_a_page_left_alone_sleeps_unless_it_is_busy);
+    RUN_TEST(test_a_card_nobody_asked_for_and_the_critical_one_sleep);
+    RUN_TEST(test_any_other_sheet_holds_the_glass);
     return UNITY_END();
 }

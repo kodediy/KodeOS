@@ -28282,8 +28282,8 @@ static bool gui_sheet_sleeps(Gui const * const me)
 #if CONFIG_KODEOS_WIFI
     busy = busy || ('\0' != me->row_join_ssid[0]);
 #endif
-    return gui_sheet_unasked(me) || (GUI_SHEET_BATTERY == me->sheet)
-           || (gui_sheet_is_page(me->sheet) && !busy);
+    return kgui_sheet_sleeps(gui_sheet_unasked(me), GUI_SHEET_BATTERY == me->sheet,
+                             gui_sheet_is_page(me->sheet), busy);
 }
 
 /**

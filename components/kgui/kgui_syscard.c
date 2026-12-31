@@ -87,6 +87,11 @@ bool kgui_crit_waits(bool locked, bool system, bool yields, bool guided, bool pa
     return locked || (system && (!yields)) || guided || parked;
 }
 
+bool kgui_sheet_sleeps(bool unasked, bool crit, bool page, bool busy)
+{
+    return unasked || crit || (page && (!busy));
+}
+
 kgui_off_no_t kgui_off_no(const char *why)
 {
     kgui_off_no_t no = KGUI_OFF_NO_OTHER;

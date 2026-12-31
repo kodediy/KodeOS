@@ -127,6 +127,18 @@ void kgui_crit_taken(kgui_crit_t *c);
  */
 bool kgui_crit_waits(bool locked, bool system, bool yields, bool guided, bool parked);
 
+/**
+ * @brief Whether the auto-lock and Rest count under the sheet that is up.
+ *
+ * @param unasked The sheet rose with nobody asking for it.
+ * @param crit    It is the critical battery's card.
+ * @param page    It is a settings page.
+ * @param busy    The page is in the middle of something: locked, joining a
+ *                network, waiting for a new device to pair.
+ * @return true when the count goes on and its door takes the sheet down.
+ */
+bool kgui_sheet_sleeps(bool unasked, bool crit, bool page, bool busy);
+
 /* ---- Turning off ----------------------------------------------------------- */
 
 /** @brief Why a request to turn off was refused, as the card tells it. */
