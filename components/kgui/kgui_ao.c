@@ -3668,6 +3668,7 @@ static void gui_update_tick(Gui * const me);
 static bool gui_update_may_rise(Gui const * const me);
 static bool gui_update_boot_card(Gui const * const me);
 static bool gui_sheet_unasked(Gui const * const me);
+static bool gui_sheet_sleeps(Gui const * const me);
 static void gui_fault_fill(Gui * const me);
 static void gui_fault_answer(Gui * const me, const char *what);
 #if CONFIG_KODEOS_DUMP_HTTP
@@ -15337,6 +15338,8 @@ static void gui_battery_check(Gui * const me, bool critical)
         else
         {
             kgui_crit_taken(&me->crit);
+            /* It stays as long as a face left alone does. */
+            gui_idle_rearm(me);
             KLOG_N(TAG, "battery: critical at %u %%; the card rises", (unsigned)me->soc);
             gui_sheet_open_kind(me, GUI_SHEET_BATTERY);
         }
@@ -19095,9 +19098,8 @@ static void gui_idle_rearm(Gui * const me)
  *        back.
  *
  * Silence is not inactivity, so the count is held - restarted on every pass
- * - while a sheet is up (no sheet closes by itself, and closing one starts
- * the count afresh; a card that rose with nobody asking is the exception,
- * and the door takes it down, gui_sheet_events()), while a finger rests on
+ * - while a sheet is up that does not sleep (gui_sheet_sleeps(); the door
+ * takes down one that does, gui_sheet_events()), while a finger rests on
  * the glass or a button is held down (neither publishes anything while it lasts: a pad button held
  * at the end of the list has stopped repeating, and a side button held past
  * its hold is armed no more, and both are still a hand on the board -
@@ -19112,7 +19114,7 @@ static void gui_idle_rearm(Gui * const me)
  */
 static void gui_idle_check(Gui * const me)
 {
-    if ( ((GUI_SHEET_NONE != me->sheet) && (!gui_sheet_unasked(me)))
+    if ( ((GUI_SHEET_NONE != me->sheet) && (!gui_sheet_sleeps(me)))
         || me->touch_pressed || (0U != me->btn_held) || me->writing
         || me->curtain_up || gui_list_moving(me) )
     {
@@ -28467,8 +28469,7 @@ static bool gui_fault_pad_taken(Gui * const me)
  *        boot, and the fault notice while it yields (kgui_fault_yields()).
  *
  * Rest and the auto-lock count under such a card, and their door takes it
- * down with the glass (gui_idle_check(), gui_rest_check(), the sheet's
- * GUI_FACE_SIG and GUI_REST_SIG).
+ * down with the glass (gui_sheet_sleeps()).
  *
  * @param me The AO.
  * @return true for those cards.
@@ -28477,6 +28478,31 @@ static bool gui_sheet_unasked(Gui const * const me)
 {
     return gui_update_boot_card(me)
            || ((GUI_SHEET_FAULT == me->sheet) && kgui_fault_yields(me->fault_face));
+}
+
+/**
+ * @brief Whether Rest and the auto-lock count under the sheet on the glass.
+ *
+ * They do under a card that rose with nobody asking (gui_sheet_unasked()),
+ * under a settings page and under the critical battery's card, which loses
+ * nothing by going; and their door takes it down with the glass. A page that
+ * is in the middle of something holds the count: a locked one, a join a row
+ * asked for, the time a new device has to pair. The keypad holds it too, and
+ * so does every other card: what was typed, or what was asked, is not thrown
+ * away.
+ *
+ * @param me The AO.
+ * @return true when the count goes on.
+ */
+static bool gui_sheet_sleeps(Gui const * const me)
+{
+    bool busy = me->sheet_locked || me->ble_pair_open || me->ble_pair_wait;
+
+#if CONFIG_KODEOS_WIFI
+    busy = busy || ('\0' != me->row_join_ssid[0]);
+#endif
+    return gui_sheet_unasked(me) || (GUI_SHEET_BATTERY == me->sheet)
+           || (gui_sheet_is_page(me->sheet) && !busy);
 }
 
 /**
@@ -32732,8 +32758,8 @@ static void gui_rest_knock(Gui * const me, bool on)
  * The count is the launcher's and the settings screen's (gui_idle_check()),
  * started when the Lock is entered and again on every button, hold and touch
  * on the face (gui_awake_input()), and held the same way: while a finger
- * rests on the glass or a button is held down, while a card is up (but a
- * card that rose with nobody asking, which the door takes down,
+ * rests on the glass or a button is held down, while a sheet is up that does
+ * not sleep (gui_sheet_sleeps(); the door takes down one that does,
  * gui_sheet_events()) or a write
  * runs or a curtain moves, and while a look waits or plays with no card over
  * the face, which is Kody's answer to an input: a card pauses Kody without
@@ -32759,7 +32785,7 @@ static void gui_rest_check(Gui * const me)
         look = kui_kody_is_reacting(me->face_kody);
     }
     if ( me->touch_pressed || (0U != me->btn_held)
-        || ((GUI_SHEET_NONE != me->sheet) && (!gui_sheet_unasked(me)))
+        || ((GUI_SHEET_NONE != me->sheet) && (!gui_sheet_sleeps(me)))
         || me->curtain_up || me->writing || look )
     {
         gui_idle_rearm(me);
@@ -43089,6 +43115,8 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
 #endif
             me->sheet       = GUI_SHEET_NONE;
             me->sheet_under = GUI_SHEET_NONE;
+            /* The pages under it go too, whatever road took them. */
+            me->page_scroll_n = 0U;
             me->rm_busy = false;
             /* A lock belongs to the sheet that declared it, and the sheet is
              * gone: whatever rises next says for itself whether it can be
@@ -43258,17 +43286,17 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
              * - so the doors are simply the host's again once the card has
              * gone. Rest is one: the Lock does not go dim under a
              * card.
-             * A card that rose with nobody asking is the one exception - the
-             * card at boot and the fault notice (gui_sheet_unasked()) -
-             * often with nobody there, so the auto-lock and Rest count
-             * under it (gui_idle_check(), gui_rest_check()) and their door
-             * takes it down with the glass, as a guided test does. The
+             * A sheet that sleeps is the one exception (gui_sheet_sleeps()):
+             * a settings page left open, the critical battery's card, and a
+             * card that rose with nobody asking. The auto-lock and Rest
+             * count under it (gui_idle_check(), gui_rest_check()) and their
+             * door takes it down with the glass, as a guided test does. The
              * fault notice stays owed, and the next button or touch makes
              * it due again. */
             bool const lock = ((QSignal)GUI_FACE_SIG == e->sig) && (!over_face);
             bool const rest = ((QSignal)GUI_REST_SIG == e->sig) && over_face;
 
-            if ( gui_sheet_unasked(me) && (lock || rest) )
+            if ( gui_sheet_sleeps(me) && (lock || rest) )
             {
                 if ( GUI_SHEET_FAULT == me->sheet )
                 {
@@ -43309,6 +43337,7 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             {
                 gui_press_time(me, b->pressed);
                 gui_btn_track(me, b);
+                gui_idle_rearm(me);
                 if ( over_face )
                 {
                     /* Over the face the hold is not noted, but the card
