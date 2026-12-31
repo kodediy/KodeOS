@@ -3620,6 +3620,7 @@ static void gui_clock_hold_tick(Gui * const me);
 static void gui_clock_h12_set(Gui * const me, bool h12);
 static void gui_time_set(Gui * const me, int64_t when);
 static bool gui_time_auto_send(bool set, bool on);
+static void gui_time_auto_ask(void);
 static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const a);
 static void gui_zone_open(Gui * const me);
 static uint32_t gui_time_minute(Gui const * const me);
@@ -30685,6 +30686,22 @@ static bool gui_time_auto_send(bool set, bool on)
 }
 
 /**
+ * @brief Ask AO_Net whether a time server sets the clock, in a build that has
+ *        the setting.
+ *
+ * Asked at start, on every entry into the control centre and by the face's own
+ * door to the Time page: the first of those finds AO_Net still starting, and
+ * nobody answers it.
+ */
+static void gui_time_auto_ask(void)
+{
+    if ( kode_config_find(GUI_TIME_AUTO_KEY) != NULL )
+    {
+        (void)gui_time_auto_send(false, false);
+    }
+}
+
+/**
  * @brief Take `time_auto` from an answer on the bus, whoever asked: this AO,
  *        or the console's `config key="time_auto"`.
  *
@@ -36042,6 +36059,7 @@ static bool gui_face_prompt_open(Gui * const me)
         if ( KGUI_CLOCK_ASK_TIME == ask )
         {
             KLOG_N(TAG, "face: the yellow pill asks for the time");
+            gui_time_auto_ask();
             gui_sheet_open_kind(me, GUI_SHEET_TIME);
         }
         else
@@ -40110,10 +40128,7 @@ static QState Gui_initial(Gui * const me, void const * const par)
      * switch: on until it answers, as the setting is, and only asked in a
      * build that has it. */
     me->time_auto = true;
-    if ( kode_config_find(GUI_TIME_AUTO_KEY) != NULL )
-    {
-        (void)gui_time_auto_send(false, false);
-    }
+    gui_time_auto_ask();
     /* The scene chosen for the face, read beside it for the second of those
      * reasons: a scene the console sets while AO_Gui waits replaces it too. NVS
      * and nothing else. */
@@ -40384,6 +40399,7 @@ static void gui_settings_ask(void)
     display_state_request();
     gui_vol_ask();
     gui_off_after_ask();
+    gui_time_auto_ask();
 #if CONFIG_KODEOS_WIFI
     /* Refused, it is asked again as Settings comes up and by its tick's signal
      * request, which WIFI_STATE_SIG answers too. */
