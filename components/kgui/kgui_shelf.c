@@ -50,6 +50,34 @@ int32_t kgui_shelf_cy(int32_t box_y)
     return (box_y + KGUI_ROW_MID) - KGUI_ROW_PITCH;
 }
 
+bool kgui_shelf_tops(uint32_t n, bool shelf, bool titled)
+{
+    uint32_t rows = n;
+
+    if ( titled )
+    {
+        ++rows;
+    }
+    return shelf || kgui_rows_fill(rows);
+}
+
+int32_t kgui_shelf_room(int32_t top)
+{
+    int32_t const need = KGUI_SHELF_HINT_Y - top;
+    int32_t const most = KGUI_SHELF_HINT_Y - KGUI_SHELF_TOP_Y;
+    int32_t       room = need;
+
+    if ( most < need )
+    {
+        room = (2 * most) - need;
+    }
+    if ( 0 > room )
+    {
+        room = 0;
+    }
+    return room;
+}
+
 uint32_t kgui_shelf_scroll_rows(uint32_t n, bool shelf)
 {
     uint32_t rows = n;

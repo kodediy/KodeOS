@@ -141,7 +141,7 @@ run_suite kgui_vib test_kgui_vib.c ../kgui_vib.c
 # The shelf of recents reads the rail's numbers (kgui_motion.h), whose headers
 # name the board's glass and the display's frame.
 run_suite kgui_shelf -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
-    -I"$sdk/kui/drag/include" test_kgui_shelf.c ../kgui_shelf.c -lm
+    -I"$sdk/kui/drag/include" test_kgui_shelf.c ../kgui_shelf.c ../kgui_motion.c -lm
 # Where a list stands.
 run_suite kgui_motion -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/display/include" \
     -I"$sdk/kui/drag/include" test_kgui_motion.c ../kgui_motion.c -lm

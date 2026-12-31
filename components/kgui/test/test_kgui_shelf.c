@@ -98,6 +98,36 @@ void test_shelf_root_scrolls_as_a_long_list(void)
     TEST_ASSERT_EQUAL_UINT32(9U, kgui_shelf_scroll_rows(9U, true));
 }
 
+void test_shelf_list_starts_at_the_top(void)
+{
+    /* The finding: three folders under the shelf stood on the focus line, the
+     * last one against the edge. */
+    TEST_ASSERT_TRUE(kgui_shelf_tops(3U, true, false));
+    TEST_ASSERT_TRUE(kgui_shelf_tops(1U, true, false));
+    TEST_ASSERT_FALSE(kgui_shelf_tops(3U, false, false));
+    TEST_ASSERT_FALSE(kgui_shelf_tops(3U, false, true));
+    TEST_ASSERT_TRUE(kgui_shelf_tops(9U, false, false));
+}
+
+void test_shelf_room_clears_the_hint(void)
+{
+    /* The first row, with no shelf, and the shelf itself. */
+    TEST_ASSERT_EQUAL_INT32(KGUI_SHELF_HINT_Y, KGUI_LIST_FIRST_Y + kgui_shelf_room(KGUI_LIST_FIRST_Y));
+    TEST_ASSERT_EQUAL_INT32(KGUI_SHELF_HINT_Y, KGUI_SHELF_TOP_Y + kgui_shelf_room(KGUI_SHELF_TOP_Y));
+    /* Clear of it, or scrolled past it: the list stays. */
+    TEST_ASSERT_EQUAL_INT32(0, kgui_shelf_room(KGUI_SHELF_HINT_Y));
+    TEST_ASSERT_EQUAL_INT32(0, kgui_shelf_room(KGUI_RAIL_FOCUS_Y));
+    TEST_ASSERT_EQUAL_INT32(0, kgui_shelf_room(-200));
+}
+
+void test_shelf_room_has_no_jumps(void)
+{
+    for ( int32_t top = -200; 300 > top; ++top )
+    {
+        TEST_ASSERT_INT32_WITHIN(1, kgui_shelf_room(top), kgui_shelf_room(top + 1));
+    }
+}
+
 void test_recents_push_order_and_no_repeats(void)
 {
     char list[KGUI_RECENTS_LEN] = "";
@@ -210,6 +240,9 @@ int main(void)
     RUN_TEST(test_shelf_never_shows_in_the_corner);
     RUN_TEST(test_shelf_follows_the_box);
     RUN_TEST(test_shelf_root_scrolls_as_a_long_list);
+    RUN_TEST(test_shelf_list_starts_at_the_top);
+    RUN_TEST(test_shelf_room_clears_the_hint);
+    RUN_TEST(test_shelf_room_has_no_jumps);
     RUN_TEST(test_recents_push_order_and_no_repeats);
     RUN_TEST(test_recents_push_keeps_three);
     RUN_TEST(test_recents_push_refuses_nothing_names);

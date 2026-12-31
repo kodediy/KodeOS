@@ -19,6 +19,8 @@ extern "C" {
 #define KGUI_SHELF_NAME_MAX 32U  /**< A recent's project name, terminator included (esp_app_desc_t.project_name). */
 #define KGUI_RECENTS_LEN    (KGUI_SHELF_MAX * KGUI_SHELF_NAME_MAX) /**< The list as one string: three names, two line feeds and the terminator fit. */
 
+#define KGUI_SHELF_HINT_Y   124  /**< The first thing of the list stands at this row with a hint over it: a folder's first row, under its title. */
+
 /**
  * @brief Where a disc of the shelf stands across the glass.
  *
@@ -53,6 +55,33 @@ uint8_t kgui_shelf_opa(int32_t cy);
  * @return The discs' middle from the glass's top, in pixels.
  */
 int32_t kgui_shelf_cy(int32_t box_y);
+
+/**
+ * @brief Whether a list starts at the top of the glass.
+ *
+ * Under the shelf it always does, so the shelf keeps its place and the rows
+ * theirs however few they are. Without one, only a list that fills the glass,
+ * a folder's title being one more row of it.
+ *
+ * @param n      How many rows.
+ * @param shelf  The shelf is above them.
+ * @param titled A folder's title is above them.
+ * @return true when it does; false for a block centred on the focus line.
+ */
+bool kgui_shelf_tops(uint32_t n, bool shelf, bool titled);
+
+/**
+ * @brief How far a list stands down so a hint at the top covers none of it.
+ *
+ * As far as takes its first thing to KGUI_SHELF_HINT_Y. One already scrolled
+ * up under the hint needs less the further it is, so a list on the move goes
+ * from one to the other with no jump.
+ *
+ * @param top The middle of the first thing of the list, the shelf or the
+ *            first row, from the glass's top, in pixels.
+ * @return Pixels down, 0 when the hint is clear of it.
+ */
+int32_t kgui_shelf_room(int32_t top);
 
 /**
  * @brief How many rows the rail's scroll is to be worked out for.

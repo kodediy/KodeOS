@@ -669,7 +669,7 @@ typedef enum {
  */
 typedef enum {
     GUI_EMPTY_LOOKING = 0,  /**< "Looking for apps": the title alone.        */
-    GUI_EMPTY_KODY,         /**< "No apps yet", "Tap Kody to find apps",
+    GUI_EMPTY_KODY,         /**< "No apps yet", "Get them at apps.kode.diy",
                               *   and Kody under them on the glass's bottom
                               *   edge.                                      */
     GUI_EMPTY_LEAVING,      /**< Kody sliding down off the glass, paused.    */
@@ -1095,7 +1095,6 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 #define GUI_WHY_UNLOCK_DRAG "swipe up"                       /**< What they say of the face a finger took up off Apps. */
 #define GUI_WHY_CLOSE_DRAG  "swipe up"                       /**< What they say of the settings screen a finger pushed back up. */
 #define GUI_WHY_TOP_HELD    "top held"                       /**< What they say of Settings asked for with the top button held. */
-#define GUI_HINT_HOME       "already home"                   /**< What Apps says to the bottom button held for home. */
 #define GUI_WHY_WAKE_TOP    "top pressed twice"                 /**< What the door's line says of the Lock woken with the bottom button. */
 #define GUI_WHY_WAKE_CABLE  "button on a cable"              /**< What the door's line says of the Lock woken by a button while a cable is in. */
 #define GUI_WHY_WAKE_TOUCH  "touch on a cable"              /**< What the door's line says of the Lock woken by a finger while a cable is in. */
@@ -1208,7 +1207,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
  * auto-lock times, and the details; the Opening card's three
  * roads, with the edge closing, and the failure card; and the
  * empty launcher - duda's first play, the QR and back by the top button and
- * by a tap on Kody, the 20 s comeback, and all four players holding a model
+ * by a tap on Kody, and all four players holding a model
  * at once - none of them deeper than the hour's changes with their looks.
  * `gui_info` logs how much of it has never been used.
  *
@@ -1332,9 +1331,8 @@ _Static_assert(((sizeof(GUI_C5_SERVICE) - 1U) + (sizeof(KGUI_C5UP_QUERY) - 1U)
  *  ease-in on the way down, ease-out on the way up (gui_empty_slide()). */
 #define GUI_EMPTY_SLIDE_MS  380U
 
-/** @brief How long the QR stands on the empty launcher with no input before
- *  Kody comes back for it, counted from the last input (gui_empty_tick()). */
-#define GUI_EMPTY_BACK_MS   20000U
+#define GUI_ROOM_STEPS      256                              /**< The list's step down for a hint, in parts of the whole. */
+#define GUI_ROOM_MS         160U                             /**< How long that step takes, and the one back. */
 
 /** @brief Where the sheet sits when it is off the glass: below it. */
 #define GUI_SHEET_HIDDEN_Y  ((int32_t)KBSP_LCD_V_RES)
@@ -2088,7 +2086,7 @@ typedef struct {
                                       *   launcher offers instead of a list.
                                       *   NULL when the screen has no slot for
                                       *   it, or the code would not encode. */
-    lv_obj_t *empty_tap;            /**< "Tap Kody to find apps", under the
+    lv_obj_t *empty_tap;            /**< "Get them at apps.kode.diy", under the
                                       *   empty state's title while Kody
                                       *   stands below it.
                                       *   NULL when the screen has no slot for
@@ -2157,6 +2155,8 @@ typedef struct {
                                               *   runs while the phase is
                                               *   SETTLE and no finger has
                                               *   caught it.                 */
+    int32_t       list_room;                /**< How much of the hint's room the list leaves, 0 to GUI_ROOM_STEPS. */
+    bool          list_room_on;             /**< The list stands down for a hint, or is on its way there. */
     bool          list_low;                 /**< The finger left the first row down on the focus line: it lands there. */
     kui_drag_t    list_finger;              /**< The finger's samples: its
                                               *   speed at the release.       */
@@ -5764,7 +5764,7 @@ static bool ui_build(Gui * const me)
     {
         lv_obj_set_style_margin_top(empty_hint, KGUI_EMPTY_HINT_GAP, LV_PART_MAIN);
     }
-    /* The hint, "Tap Kody to find apps", hidden until Kody stands under it
+    /* Where apps come from, "Get them at apps.kode.diy", hidden until Kody stands under it
      * (gui_empty_settle()).
      * Not fatal when missing: he can still be tapped. */
     me->empty_tap = lv_obj_find_by_name(scr, "empty_tap");
@@ -6287,31 +6287,15 @@ static void on_pill_clicked(lv_event_t *e)
 }
 
 /**
- * @brief The letters that stand for an app that has no icon: the first two
- *        of what it is called, upper-cased in place.
- *
- * The fonts carry no case-folding and two bytes do not justify reaching for
- * one. A one-letter name gives one letter.
+ * @brief The letters that stand for an app that has no icon
+ *        (kgui_name_letters()).
  *
  * @param face The app's face.
  * @param m    Receives the letters, terminated.
  */
-static void gui_mono_letters(const GuiFace *face, char m[3])
+static void gui_mono_letters(const GuiFace *face, char m[KGUI_NAME_LETTERS_MAX])
 {
-    m[0] = face->name[0];
-    m[1] = '\0';
-    m[2] = '\0';
-    if ( '\0' != face->name[0] )
-    {
-        m[1] = face->name[1];
-    }
-    for ( uint8_t k = 0U; 2U > k; ++k )
-    {
-        if ( ('a' <= m[k]) && ('z' >= m[k]) )
-        {
-            m[k] = (char)(m[k] - ('a' - 'A'));
-        }
-    }
+    kgui_name_letters(face->name, m);
 }
 
 /**
@@ -6550,7 +6534,7 @@ static void gui_row_disc(Gui * const me, uint8_t row)
         {
             /* No picture: the app's colour or Medium Grey, with the first two
              * letters of its name. */
-            char mono[3];
+            char mono[KGUI_NAME_LETTERS_MAX];
 
             gui_mono_letters(face, mono);
             kgui_list_row_disc(me->pills[row], ground, NULL, mono, NULL, NULL,
@@ -6865,14 +6849,11 @@ static bool gui_list_moving(Gui const * const me)
  * @brief Whether this list starts at the top of the glass.
  *
  * @param me The AO.
- * @return true for a list with no shelf that fills the glass.
+ * @return true for a list under the shelf, and for one that fills the glass.
  */
 static bool gui_list_tops(Gui const * const me)
 {
-    /* The shelf is one more row of the glass. */
-    bool const above = gui_shelf_shown(me) || ((uint8_t)GUI_LEVEL_GROUP == me->level);
-
-    return kgui_rows_fill((uint32_t)me->row_count + (above ? 1U : 0U));
+    return kgui_shelf_tops(me->row_count, gui_shelf_shown(me), (uint8_t)GUI_LEVEL_GROUP == me->level);
 }
 
 /**
@@ -7063,6 +7044,71 @@ static void gui_rows_edge(Gui * const me, int32_t box_y)
 }
 
 /**
+ * @brief How far the list stands down for the hint over it.
+ *
+ * @param me    The AO.
+ * @param box_y The box's top on the glass with no hint, in pixels.
+ * @return Pixels; the whole of kgui_shelf_room() once the step has ended.
+ */
+static int32_t gui_list_room(Gui const * const me, int32_t box_y)
+{
+    int32_t top = box_y + KGUI_ROW_MID;
+
+    if ( gui_shelf_shown(me) )
+    {
+        top = kgui_shelf_cy(box_y);
+    }
+    return (kgui_shelf_room(top) * me->list_room) / GUI_ROOM_STEPS;
+}
+
+/**
+ * @brief One frame of the list's step down for a hint, or back up.
+ *
+ * @param var The list's box.
+ * @param v   How much of the room it leaves, 0 to GUI_ROOM_STEPS.
+ */
+static void gui_list_room_step(void *var, int32_t v)
+{
+    Gui * const me = &l_gui;
+
+    (void)var;
+    me->list_room = v;
+    gui_list_place(me);
+}
+
+/**
+ * @brief Send the root list down while a hint is up, and back once it goes.
+ *
+ * Inside a folder the hint takes the title's place and the list stays.
+ *
+ * @param me The AO, its launcher on the glass.
+ */
+static void gui_list_room_tick(Gui * const me)
+{
+    bool const wanted = ((uint8_t)GUI_LEVEL_GROUP != me->level) && (0U < me->row_count)
+                        && (KGUI_HINT_NONE != kgui_hint_left_ms());
+
+    if ( (wanted != me->list_room_on) && (NULL != me->list.box) )
+    {
+        lv_anim_t a;
+        int32_t   to = 0;
+
+        if ( wanted )
+        {
+            to = GUI_ROOM_STEPS;
+        }
+        me->list_room_on = wanted;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, me->list.box);
+        lv_anim_set_exec_cb(&a, &gui_list_room_step);
+        lv_anim_set_values(&a, me->list_room, to);
+        lv_anim_set_duration(&a, GUI_ROOM_MS);
+        lv_anim_set_path_cb(&a, &lv_anim_path_ease_out);
+        (void)lv_anim_start(&a);
+    }
+}
+
+/**
  * @brief Write the box where the list stands: its scroll up and its slide
  *        sideways, the ring on the focus line, the rows against the glass's
  *        edge, the focused name, and the selection for the motions that
@@ -7089,7 +7135,8 @@ static void gui_list_place(Gui * const me)
         uint32_t const scroll_n = kgui_shelf_scroll_rows(me->row_count, gui_shelf_shown(me));
         float const   offset = gui_list_tops(me) ? kgui_rows_top_scroll_at(me->list_u, gui_list_first_y(me))
                                                  : kgui_rows_scroll(me->list_u, scroll_n);
-        int32_t const y      = kgui_round_px(-(offset + me->list_pull));
+        int32_t const bare_y = kgui_round_px(-(offset + me->list_pull));
+        int32_t const y      = bare_y + gui_list_room(me, bare_y);
         int32_t const x      = kgui_round_px(me->slide_x);
         int32_t const was    = lv_obj_get_style_y(me->list.box, LV_PART_MAIN);
         bool          moved  = false;
@@ -7913,7 +7960,7 @@ static void gui_shelf_dress(Gui * const me, uint8_t i)
     }
     else
     {
-        char mono[3];
+        char mono[KGUI_NAME_LETTERS_MAX];
 
         gui_mono_letters(face, mono);
         kgui_list_disc_dress(me->shelf_disc[i], KGUI_RAIL_ICON, ground, NULL, mono, NULL,
@@ -13440,7 +13487,7 @@ static void gui_details_fill(Gui * const me)
         uint32_t              scale  = (uint32_t)LV_SCALE_NONE;
         lv_color_t const      ground = gui_light_ground(face);
         kgui_details_spec_t   spec;
-        char                  mono[3];
+        char                  mono[KGUI_NAME_LETTERS_MAX];
         char                  own[KGUI_GROUP_NAME_MAX];
         char                  group[KGUI_GROUP_NAME_MAX];
         char                  meta[KGUI_DTEXT_META_MAX];
@@ -14100,13 +14147,9 @@ static void gui_face_icon(Gui const * const me, const GuiFace *face, uint8_t slo
 static void gui_face_look(const GuiFace *face, const lv_image_dsc_t *image,
                           kgui_icon_spec_t *out)
 {
-    char mono[3];
-
     (void)memset(out, 0, sizeof(*out));
     out->image = image;
-    gui_mono_letters(face, mono);
-    out->mono[0] = mono[0];
-    out->mono[1] = mono[1];
+    gui_mono_letters(face, out->mono);
     /* The disc the row wears (gui_row_disc()), so the icon that flies from
      * it is the same one. */
     out->ground = gui_light_ground(face);
@@ -19058,8 +19101,7 @@ static void gui_idle_rearm(Gui * const me)
  * while a write runs and while a curtain is still moving. When it
  * runs out it POSTS the door and restarts, so it asks once: the tick is the
  * parent's, and a child must hand it up rather than transition out of it.
- * Set to never, it counts and never posts: the count is also the clock the
- * empty launcher brings Kody back by (gui_empty_tick()).
+ * Set to never, it counts and never posts.
  *
  * @param me The AO.
  */
@@ -30828,9 +30870,7 @@ static bool gui_empty_load(Gui * const me)
  *        back.
  *
  * What the top button's release and a tap on Kody do on the empty launcher
- * (its hold is Settings', as everywhere), and what GUI_EMPTY_BACK_MS without
- * input does once the QR
- * stands (gui_empty_tick()). From Kody's look, the hint goes, he is paused -
+ * (its hold is Settings', as everywhere). From Kody's look, the hint goes, he is paused -
  * so the slide moves a picture of him and rasterises nothing - and he slides
  * down off the glass; the QR shows once he is gone (gui_empty_arrive()). From
  * the QR's, the QR goes and he slides back up, still paused; once he stands
@@ -30948,9 +30988,9 @@ static void gui_empty_slid(lv_anim_t *a)
 /**
  * @brief Kody has finished a slide: the look it led to.
  *
- * Off the glass, the QR shows in his place, and the time that brings him
- * back counts from the last input (gui_empty_tick()). Back on it, the hint
- * shows over him, and the launcher's tick lets him play.
+ * Off the glass, the QR shows in his place and stays until it is asked to
+ * go. Back on it, the hint shows over him, and the launcher's tick lets him
+ * play.
  *
  * @param me The AO.
  */
@@ -31010,10 +31050,7 @@ static void gui_empty_enter(Gui * const me)
 /**
  * @brief The empty state's share of the launcher's tick.
  *
- * In this order: answer a tap on Kody; bring him back once the QR has stood
- * GUI_EMPTY_BACK_MS since the last input - idle_ms, the clock the
- * auto-lock counts on, so what holds that count (a finger resting, a button
- * held down, a card up) holds this one too; and let him play exactly
+ * In this order: answer a tap on Kody; and let him play exactly
  * while he can be seen: in his own look, the box up, the launcher landed
  * (gui_launcher_landed()) and no card over it. Anything else pauses him - rows
  * hiding the box, a card, a slide, the QR - and lv_lottie alone would not:
@@ -31036,11 +31073,6 @@ static void gui_empty_tick(Gui * const me)
         {
             gui_empty_toggle(me, "tap on Kody");
         }
-    }
-    if ( (GUI_EMPTY_QR == me->empty_look) && (0U == me->row_count)
-        && ((khal_time_ms() - me->idle_ms) >= GUI_EMPTY_BACK_MS) )
-    {
-        gui_empty_toggle(me, "20 s without input");
     }
     if ( (GUI_EMPTY_KODY == me->empty_look) && (0U == me->row_count)
         && (GUI_SHEET_NONE == me->sheet) && gui_launcher_landed() )
@@ -41582,16 +41614,11 @@ static QState gui_browsing_events(Gui * const me, QEvt const * const e)
             break;
         }
         case HOME_SIG: {
-            /* Home is the launcher, and the launcher is where we are: the
-             * hint in the top band says so. No buzz. */
+            /* Home is the root of the launcher: it closes the open group,
+             * and at the root it has nothing to do. */
             if ( (uint8_t)GUI_LEVEL_GROUP == me->level )
             {
-                /* Home is the root of the launcher: it closes the open group. */
                 (void)gui_level_back(me, "home");
-            }
-            else
-            {
-                kgui_hint(GUI_HINT_HOME);
             }
             status = Q_HANDLED();
             break;
@@ -41647,11 +41674,17 @@ static QState gui_browsing_events(Gui * const me, QEvt const * const e)
             }
             break;
         }
-        case BUTTON_EVT_SIG:
+        case BUTTON_EVT_SIG: {
+            /* Input, so the auto-lock's count starts again; the parent's map
+             * does the rest. */
+            gui_idle_rearm(me);
+            status = Q_SUPER(&Gui_running);
+            break;
+        }
         case TOUCH_EVT_SIG: {
             /* Input, so the auto-lock's count starts again - unless it is a
-             * still contact's release, which is nobody; the parent's map and
-             * touch feed do the rest, the lock's count included. */
+             * still contact's release, which is nobody; the parent's touch
+             * feed does the rest, the lock's count included. */
             if ( !Q_EVT_CAST(TouchEvt)->stale )
             {
                 gui_idle_rearm(me);
@@ -41701,6 +41734,7 @@ static QState gui_browsing_events(Gui * const me, QEvt const * const e)
              * is held. */
             gui_idle_check(me);
             gui_empty_tick(me);
+            gui_list_room_tick(me);
             status = Q_SUPER(&Gui_running);
             break;
         }

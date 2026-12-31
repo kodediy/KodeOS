@@ -77,11 +77,10 @@ void kgui_screen_launcher_build(void)
     lv_obj_set_style_text_color(title, KUI_COLOR_TEXT_ON_BG, 0);
     (void)lv_subject_add_observer_obj(kgui_subject_empty_text, empty_title_follow, title, NULL);
 
-    /* Under the title while Kody stands below it: he is what it points at,
-     * and the apps are why - on the face a tap on him is only a look. */
+    /* Under the title while Kody stands below it: where apps come from. */
     lv_obj_t *tap = lv_label_create(empty);
     lv_obj_set_name(tap, "empty_tap");
-    lv_label_set_text(tap, "Tap Kody to find apps");
+    lv_label_set_text(tap, "Get them at apps.kode.diy");
     lv_obj_set_style_text_font(tap, &kui_font_body, 0);
     lv_obj_set_style_text_color(tap, KUI_COLOR_TEXT_MUTED, 0);
 
