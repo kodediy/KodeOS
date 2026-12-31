@@ -7145,9 +7145,8 @@ static void gui_list_place(Gui * const me)
 {
     if ( NULL != me->list.box )
     {
-        /* A root with a shelf has its first row on the focus line at rest,
-         * the shelf one pitch above it. A list that fills the glass starts at
-         * its top; a shorter one is a centred block. */
+        /* A root with a shelf and a list that fills the glass start at its
+         * top (gui_list_tops()); a shorter one is a centred block. */
         uint32_t const scroll_n = kgui_shelf_scroll_rows(me->row_count, gui_shelf_shown(me));
         float const   offset = gui_list_tops(me) ? kgui_rows_top_scroll_at(me->list_u, gui_list_first_y(me))
                                                  : kgui_rows_scroll(me->list_u, scroll_n);
@@ -21176,7 +21175,7 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
         case GUI_SHEET_POWEROFF: {
             /* The card asked, and this is the answer: the one place the
              * ending is requested from. On the cable AO_LowPower refuses
-             * and says why (gui_lp_refused()); the card stays. */
+             * and gui_lp_refused() takes the card away and says so. */
             if ( me->vbus )
             {
                 /* On the cable the card only says why it cannot: its OK
@@ -37738,7 +37737,7 @@ static QState gui_rest_unpark(Gui * const me)
     }
     if ( me->lp_refused_due )
     {
-        gui_lp_refusal_say(me, true);
+        gui_lp_refusal_say(me, false);
     }
     gui_battery_check(me, ((uint8_t)GUI_SET_BAT_CRIT == me->bat_state));
     return Q_TRAN(&Gui_rest);

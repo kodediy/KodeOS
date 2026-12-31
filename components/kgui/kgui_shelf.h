@@ -87,8 +87,8 @@ int32_t kgui_shelf_room(int32_t top);
  * @brief How many rows the rail's scroll is to be worked out for.
  *
  * A short list is a block centred on the focus line (KGUI_RAIL_BLOCK_MAX); a
- * root with a shelf is not: its first row stands on the focus line at rest,
- * the shelf above it, so the scroll is the long list's.
+ * root with a shelf is not: it starts at the top of the glass, the shelf above
+ * its first row, so the scroll is the long list's.
  *
  * @param n     How many rows.
  * @param shelf true while the shelf shows.
