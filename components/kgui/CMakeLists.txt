@@ -23,6 +23,8 @@ idf_component_register(
          "kgui_frames.c"
          "kgui_backbar.c"
          "kgui_group.c"
+         "kgui_glow.c"
+         "kgui_glowview.c"
          "kgui_grow.c"
          "kgui_haptic.c"
          "kgui_hint.c"

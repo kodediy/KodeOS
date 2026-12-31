@@ -103,6 +103,9 @@ run_suite kgui_crit -I"$out/kaos" test_kgui_crit.c ../kgui_syscard.c "$out/boot_
 
 # What a cable is doing, in words: the chip's vocabulary and no chip.
 run_suite kgui_charge -I"$sdk/kdrv/power/include" test_kgui_charge.c ../kgui_charge.c
+# The charge's light: its contact, its path and its moments, and no LVGL.
+run_suite kgui_glow -I"$sdk/kbsp/board/include" -I"$sdk/kdrv/power/include" test_kgui_glow.c \
+    ../kgui_glow.c ../kgui_charge.c -lm
 
 # Whose face a write's card wears: strings and two flags.
 run_suite kgui_wface test_kgui_wface.c ../kgui_wface.c

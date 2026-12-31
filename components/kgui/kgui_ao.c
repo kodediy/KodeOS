@@ -47,6 +47,8 @@
 #include "kgui_frames.h"   /* the motions, timed by the frames handed to the panel */
 #include "kgui_curtain.h"  /* the settings curtain: two still pictures and their objects */
 #include "kgui_hint.h"     /* the hint: a few words over the top band's rows */
+#include "kgui_glow.h"     /* the charge's light: when it is due */
+#include "kgui_glowview.h" /* the charge's light, on the glass */
 #include "kgui_kody_rest.h"
 #include "kgui_wcard.h"
 #include "kgui_wface.h"    /* whose face the card of a write about no row wears */
@@ -2848,6 +2850,10 @@ typedef struct {
     bool         power_seen;        /**< The cable has been read once: an edge means something. */
     uint8_t      chg_state;         /**< What the cable is doing (kgui_charge_t). */
     bool         plug_owed;         /**< The cable's notice waits for a reading that knows. */
+    kgui_glow_watch_t glow;         /**< The contact the charge's light is shown for once. */
+    bool         glow_due;          /**< The light waits for a glass it can be seen on. */
+    uint8_t      glow_pct;          /**< The charge it climbs to. */
+    uint32_t     glow_ms;           /**< When it was asked for. */
     uint8_t      visit_kind;        /**< A notice that waits for the face (GuiVisit). */
     char         visit[48];         /**< Its text. */
     char         visit_app[KODE_APP_PROJECT_MAX]; /**< The app just installed that it names, by its project; "" for a text that is whole. */
@@ -32928,6 +32934,132 @@ static void gui_visit_ready(Gui * const me, const char *project)
     (void)snprintf(me->visit_app, sizeof(me->visit_app), "%s", project);
 }
 
+/* ---- The charge's light ----------------------------------------------------------
+ * Power that comes in, by the cable or by the base, is told where the person
+ * is: a line climbs the glass's edge to the charge, over any screen
+ * (kgui_glowview.h). It takes the place of the face's words for a battery that
+ * is filling or full; what keeps one from filling is still said in words. */
+
+#define GUI_GLOW_STALE_MS   5000U   /**< The light is news for this long: it waits no longer for a glass to be seen on. */
+
+/**
+ * @brief Whether the glass is one the light may stand over.
+ *
+ * The face, Apps, Settings and whatever lies over them. Not the tests, whose
+ * screens are looked at and photographed, nor a glass still coming up from
+ * black or going down to an app.
+ *
+ * @param me The AO.
+ * @return true when the light may be on.
+ */
+static bool gui_glow_place(Gui const * const me)
+{
+    lv_obj_t const * const on = lv_screen_active();
+
+    return ((on == kgui_screen_face) || (on == kgui_screen_launcher) || (on == kgui_screen_settings))
+           && (!me->first_hold) && (!kgui_return_holds(&me->back)) && (NULL == me->cover)
+           && (!me->disp_row) && (!kgui_launch_active());
+}
+
+/**
+ * @brief Kody's answer to the power, if he is on the glass and free: his
+ *        reaction, with no words. The light says them.
+ *
+ * @param me The AO.
+ */
+static void gui_glow_kody(Gui * const me)
+{
+    if ( gui_screen_bare(me, kgui_screen_face) && (GUI_SHEET_NONE == me->sheet)
+        && (!me->at_rest) && me->face_woke && (!me->face_react_owed)
+        && (NULL != me->face_kody) && (!kui_kody_is_reacting(me->face_kody)) )
+    {
+        (void)gui_face_ask(me, KUI_PACK_TRIGGER_PLUG, GUI_VISIT_NONE);
+    }
+}
+
+/**
+ * @brief The light's share of a tick.
+ *
+ * The edge belongs to a card's progress or wait and to the red arc before the
+ * light: over them only the bolt and the figure show. Over the keypad and the
+ * control centre only the line does: their controls reach the foot of the
+ * glass, and the control centre has the figure in its battery.
+ *
+ * @param me The AO.
+ */
+static void gui_glow_tick(Gui * const me)
+{
+    uint32_t const now   = khal_time_ms();
+    bool const     place = gui_glow_place(me);
+
+    if ( me->glow_due && ((now - me->glow_ms) >= GUI_GLOW_STALE_MS) )
+    {
+        me->glow_due = false;
+    }
+    if ( !place )
+    {
+        kgui_glowview_stop();
+    }
+    else if ( me->glow_due )
+    {
+        me->glow_due = false;
+        kgui_glowview_start(me->glow_pct, now);
+        gui_glow_kody(me);
+        KLOG_N(TAG, "charge: the light climbs to %u %%", (unsigned)me->glow_pct);
+    }
+    else
+    {
+        /* It goes on, or is off. */
+    }
+    if ( kgui_glowview_runs() )
+    {
+        bool const grid = (kgui_screen_settings == lv_screen_active()) && (GUI_SHEET_NONE == me->sheet);
+
+        kgui_glowview_tick(now, (GUI_OFF_IDLE == me->off_mode) && (!kgui_ring_on_glass(&me->glass)),
+                           (!grid) && (GUI_SHEET_KEYPAD != me->sheet));
+    }
+}
+
+/**
+ * @brief A reading of the charger, for the light: it is asked for once a
+ *        contact, and goes out when the battery stops filling.
+ *
+ * Only noted here: the glass may be parked, and the next tick draws.
+ *
+ * @param me    The AO.
+ * @param state What the charger is doing.
+ * @param soc   The charge, percent.
+ */
+static void gui_glow_reading(Gui * const me, kgui_charge_t state, uint8_t soc)
+{
+    uint32_t const now = khal_time_ms();
+
+    if ( kgui_glow_due(&me->glow, state, now) )
+    {
+        me->glow_due = true;
+        me->glow_ms  = now;
+        me->glow_pct = soc;
+        if ( KGUI_CHARGE_FULL == state )
+        {
+            me->glow_pct = (uint8_t)KGUI_GLOW_FULL_PCT;
+        }
+        gui_tick_now(me);
+    }
+    else if ( (KGUI_CHARGE_ON != state) && (KGUI_CHARGE_FULL != state) )
+    {
+        me->glow_due = false;
+        if ( kgui_glowview_runs() )
+        {
+            kgui_glowview_cut(now);
+            gui_tick_now(me);
+        }
+    }
+    else
+    {
+        /* Filling, or full, and said. */
+    }
+}
+
 /**
  * @brief The scene the hour draws, the apocrifa's way.
  *
@@ -38126,6 +38258,7 @@ static void gui_lp_quiet(Gui * const me)
      * a card sliding away or a hint would otherwise be drawn over the page,
      * and the slide needs the ticks that are stopped. */
     kgui_hint_dismiss();
+    kgui_glowview_stop();
     gui_sheet_vanish(me);
 }
 
@@ -38492,7 +38625,8 @@ static bool gui_rest_settled(Gui const * const me)
            && !me->rest_knock && !me->rest_hint && (NULL == me->deep_warn)
            && me->rest_dimmed && !me->settle_on && !me->settle_ask
            && !me->wake_touch && !me->touch_pressed && (0U == me->btn_held)
-           && !me->writing && !me->rs_busy && !me->sheet_locked;
+           && !me->writing && !me->rs_busy && !me->sheet_locked
+           && !kgui_glowview_runs();
 }
 
 /**
@@ -39654,6 +39788,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             gui_restart_tick(me);
             gui_update_tick(me);
             gui_off_arc_tick(me);
+            gui_glow_tick(me);
             gui_evict_tick(me);
             gui_list_tick(me);
             gui_meta_tick(me);
@@ -39769,6 +39904,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             next = gui_launch_wait(next);
             next = gui_syscard_wait(me, next);
             next = gui_off_arc_wait(me, next);
+            next = kgui_glowview_wait(khal_time_ms(), next);
             next = gui_knock_wait(me, next);
             next = kgui_return_wait(&me->back, khal_time_ms(), next);
             next = gui_list_wait(me, next);
@@ -40439,14 +40575,17 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 }
 
                 /* Said for what the chip reports, not for seeing a cable: a
-                 * charge held for the pack's temperature is not charging. */
+                 * charge held for the pack's temperature is not charging. A
+                 * battery that is filling or full is the light's to say. */
                 if ( kgui_charge_notice(was_chg_state, chg_state, plugged, &me->plug_owed,
-                                        p->soc_pct, t, sizeof(t)) )
+                                        p->soc_pct, t, sizeof(t))
+                    && (KGUI_CHARGE_ON != chg_state) && (KGUI_CHARGE_FULL != chg_state) )
                 {
                     gui_visit(me, kind, t);
                 }
             }
             me->power_seen = true;
+            gui_glow_reading(me, chg_state, p->soc_pct);
             /* Charging outranks the thresholds: a cell that is filling is
              * not a problem whatever it currently holds, and a rose icon on
              * a board that is plugged in and recovering would be alarming
@@ -44362,6 +44501,7 @@ static QState Gui_tp_test(Gui * const me, QEvt const * const e)
 static void gui_td_take(Gui * const me)
 {
     kgui_hint_dismiss();
+    kgui_glowview_stop();
     gui_sheet_vanish(me);
     gui_press_disarm(me);
     me->bot_hold = false;
