@@ -82,6 +82,7 @@
 #include "kgui_wifi.h"     /* the radios' rows' words, and why a join failed */
 #include "kgui_trim.h"     /* a name without the spaces at its ends */
 #include "kgui_selftest.h" /* what the Self-test page says about the last run */
+#include "kgui_setrow.h"   /* what the rows of Settings and of its pages say */
 #include "kgui_syscard.h"  /* the words of the system cards, the ones they share among them, and their decisions */
 #include "kgui_sysscreen.h" /* the frame of a system screen: protagonist, figure, words, pill */
 #include "kgui_fault.h"    /* the fault notice: the record kept until a person answers */
@@ -274,6 +275,8 @@ typedef enum {
     GUI_SHEET_BAT,
     GUI_SHEET_ABOUT,
     GUI_SHEET_MORE,
+    GUI_SHEET_SLEEP,      /* when it sleeps, when it turns off and what keeps it awake */
+    GUI_SHEET_PINS,       /* the header's 3.3 V and 5 V */
     GUI_SHEET_TIME,
     GUI_SHEET_AUTOLOCK,
     GUI_SHEET_CHOICE,     /* one value of a setting, among all it can have */
@@ -310,8 +313,8 @@ typedef enum {
 static const char *gui_sheet_kind_name(GuiSheet kind)
 {
     static const char *const NAMES[] = {
-        "none", "wifi", "ble", "screen", "bat", "about", "more", "time",
-        "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
+        "none", "wifi", "ble", "screen", "bat", "about", "more", "sleep",
+        "pins", "time", "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
         "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
         "reset", "resetting", "update", "forget", "fault"
     };
@@ -425,6 +428,8 @@ static bool gui_sheet_is_page(GuiSheet kind)
         case GUI_SHEET_BAT:
         case GUI_SHEET_ABOUT:
         case GUI_SHEET_MORE:
+        case GUI_SHEET_SLEEP:
+        case GUI_SHEET_PINS:
         case GUI_SHEET_TIME:
         case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
@@ -1449,10 +1454,10 @@ typedef enum {
  */
 #define GUI_TAG_BRIGHT_VALUE   1U   /* the brightness level                 */
 #define GUI_TAG_SCREEN_LOCK    2U   /* the auto-lock time, opens its list   */
-#define GUI_TAG_SCREEN_REST    3U   /* Rest after: the time to Rest, stepped */
-#define GUI_TAG_SCREEN_SCENE   4U   /* Kody's scene, stepped                */
-#define GUI_TAG_SCREEN_OFF     5U   /* Turn off after: the time asleep, stepped */
-#define GUI_TAG_SCREEN_HAPTIC  6U   /* Haptics, stepped                     */
+#define GUI_TAG_SCREEN_REST    3U   /* Sleep after: the time to Rest, opens its list */
+#define GUI_TAG_SCREEN_SCENE   4U   /* Kody's scene, opens its list         */
+#define GUI_TAG_SCREEN_OFF     5U   /* Turn off after: the time asleep, opens its list */
+#define GUI_TAG_SCREEN_HAPTIC  6U   /* Vibration, opens its list            */
 #define GUI_TAG_SCREEN_3V3     7U   /* J3's 3.3 V, a switch                 */
 #define GUI_TAG_SCREEN_5V      8U   /* J3's 5 V, a switch                   */
 #define GUI_TAG_SCREEN_USB     9U   /* Stay awake on USB, a switch          */
@@ -1495,6 +1500,8 @@ typedef enum {
 #define GUI_TAG_MORE_WIFI     75U   /* More's Wi-Fi row                     */
 #define GUI_TAG_MORE_BLE      76U   /* More's Bluetooth row                 */
 #define GUI_TAG_MORE_TIME     77U   /* More's Time row                      */
+#define GUI_TAG_MORE_SLEEP    78U   /* More's Sleep row                     */
+#define GUI_TAG_MORE_PINS     79U   /* More's Pins row                      */
 #define GUI_TAG_TIME_ZONE     90U   /* Time: the zone, opens its list       */
 #define GUI_ZONE_OPEN_AT      10U   /* where the zones open with none chosen: Madrid's row */
 #define GUI_TAG_TIME_HOUR     91U   /* Time: the hour, stepped              */
@@ -1537,6 +1544,8 @@ typedef enum {
     GUI_MORE_WIFI,
     GUI_MORE_BLE,
     GUI_MORE_TIME,
+    GUI_MORE_SLEEP,
+    GUI_MORE_PINS,
     GUI_MORE_COUNT
 } GuiMore;
 
@@ -1547,7 +1556,9 @@ _Static_assert(((unsigned)GUI_TAG_MORE_SCREEN == ((unsigned)GUI_TAG_MORE + (unsi
                && ((unsigned)GUI_TAG_MORE_ABOUT == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_ABOUT))
                && ((unsigned)GUI_TAG_MORE_WIFI == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_WIFI))
                && ((unsigned)GUI_TAG_MORE_BLE == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_BLE))
-               && ((unsigned)GUI_TAG_MORE_TIME == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_TIME)),
+               && ((unsigned)GUI_TAG_MORE_TIME == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_TIME))
+               && ((unsigned)GUI_TAG_MORE_SLEEP == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_SLEEP))
+               && ((unsigned)GUI_TAG_MORE_PINS == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_PINS)),
                "More's row tags follow GuiMore, one each");
 _Static_assert((unsigned)GUI_MORE_COUNT <= GUI_SHEET_ROWS_MAX, "More's rows fit a sheet");
 
@@ -1564,7 +1575,7 @@ typedef struct {
 
 /**
  * @brief The pages that open over another page and the page each goes back
- *        to: More's pages (Wi-Fi, Bluetooth, Battery, Time, Kody,
+ *        to: More's pages (Wi-Fi, Bluetooth, Battery, Time, Sleep, Pins, Kody,
  *        Self-test, About), Screen's auto-lock times, and the Wi-Fi
  *        page's keypad, which is no list and goes back the same way (to
  *        the row that opened it: me->kbd_door, not the door written here).
@@ -1578,6 +1589,10 @@ static const GuiListPage s_list_pages[] = {
     { GUI_SHEET_BAT,      GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_BAT,
       "Settings" },
     { GUI_SHEET_TIME,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_TIME,
+      "Settings" },
+    { GUI_SHEET_SLEEP,    GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_SLEEP,
+      "Settings" },
+    { GUI_SHEET_PINS,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_PINS,
       "Settings" },
     { GUI_SHEET_WIFI,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_WIFI,
       "Settings" },
@@ -2724,6 +2739,10 @@ typedef struct {
                                       *   says.                              */
     bool         rail_5v_asked;     /**< A switch of it is asked and not
                                       *   answered yet (POWER_CTRL_SIG).     */
+    bool         rail_3v3_want;     /**< What that switch of the 3.3 V asked for. */
+    bool         rail_5v_want;      /**< What that switch of the 5 V asked for. */
+    uint32_t     rail_3v3_ms;       /**< When the 3.3 V was asked. */
+    uint32_t     rail_5v_ms;        /**< When the 5 V was asked. */
     uint8_t      wake_btn;          /**< The button whose press woke the Lock,
                                       *   until its release: that press does
                                       *   nothing else, nor its hold, nor its
@@ -3426,6 +3445,8 @@ static void gui_choice_fill(Gui * const me);
 static void gui_choice_pick(Gui * const me, uint16_t tag);
 static void gui_choice_step(Gui * const me, int8_t dir);
 static void gui_choice_tick(Gui * const me);
+static void gui_choice_refresh(Gui * const me);
+static void gui_choice_open(Gui * const me, GuiChoice const * const what);
 static const char *gui_choice_title(Gui const * const me);
 static const GuiListPage *gui_choice_back(Gui const * const me);
 static lv_obj_t *gui_page_row(Gui * const me, uint16_t tag, const char *name, const char *value,
@@ -3585,8 +3606,14 @@ static const char *gui_haptic_quiet_word(void);
 static uint8_t gui_flag_byte(bool on);
 static void gui_screen_fill_more(Gui * const me);
 static void gui_rails_fill(Gui * const me);
+static void gui_rails_tick(Gui * const me);
+static void gui_sleep_fill(Gui * const me);
+static const char *gui_sleep_words(Gui const * const me);
+static void gui_settings_moved(Gui * const me);
+static bool gui_scene_list_up(Gui const * const me);
 static bool gui_rail_3v3_ask(Gui * const me);
 static bool gui_rail_5v_ask(Gui * const me);
+static void gui_rail_failed(Gui const * const me, bool v5, bool want);
 static void gui_screen_act(Gui * const me, uint16_t tag, int8_t step);
 static bool gui_sheet_row_acts(Gui const * const me, uint16_t tag);
 static void gui_fade_start(Gui * const me, lv_obj_t *obj, bool hide);
@@ -3737,6 +3764,7 @@ enum {
     GUI_WISH_OFF         /**< Pressed off. */
 };
 
+#define GUI_RAIL_LOST_MS    10000U  /**< A supply of the header whose switch nobody has answered by now did not switch. */
 #define GUI_WISH_LOST_MS    20000U  /**< A radio that has not answered by now: the circle goes back to what it says. */
 #define GUI_SCAN_PAINT_MS   330U    /**< New networks reach the rows no faster than this. */
 
@@ -16296,6 +16324,8 @@ static bool gui_test_sheet_given_back(GuiSheet kind)
         case GUI_SHEET_SCREEN:
         case GUI_SHEET_BAT:
         case GUI_SHEET_ABOUT:
+        case GUI_SHEET_SLEEP:
+        case GUI_SHEET_PINS:
         case GUI_SHEET_TIME:
         case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
@@ -19911,6 +19941,8 @@ static GuiSetLook gui_more_look(uint8_t which)
         [GUI_MORE_WIFI]   = &kui_glyph_wifi_30,
         [GUI_MORE_BLE]    = &kui_glyph_bt_30,
         [GUI_MORE_TIME]   = &kui_glyph_clock_30,
+        [GUI_MORE_SLEEP]  = &kui_glyph_moon_30,
+        [GUI_MORE_PINS]   = &kui_glyph_chip_30,
     };
     static const char *const TITLES[GUI_MORE_COUNT] = {
         [GUI_MORE_SCREEN] = "Screen",
@@ -19921,6 +19953,8 @@ static GuiSetLook gui_more_look(uint8_t which)
         [GUI_MORE_WIFI]   = "Wi-Fi",
         [GUI_MORE_BLE]    = "Bluetooth",
         [GUI_MORE_TIME]   = "Time",
+        [GUI_MORE_SLEEP]  = "Sleep",
+        [GUI_MORE_PINS]   = "Pins",
     };
     uint8_t    idx = (uint8_t)GUI_MORE_ABOUT;
     GuiSetLook look;
@@ -21122,6 +21156,8 @@ static void gui_page_title_show(Gui * const me)
         case GUI_SHEET_BLE:   { title = "Bluetooth"; break; }
         case GUI_SHEET_BAT:   { title = "Battery";   break; }
         case GUI_SHEET_TIME:  { title = "Time";      break; }
+        case GUI_SHEET_SLEEP: { title = "Sleep";     break; }
+        case GUI_SHEET_PINS:  { title = "Pins";      break; }
         case GUI_SHEET_ABOUT: { title = "About";     break; }
         case GUI_SHEET_TEST:  { title = "Self-test"; break; }
         case GUI_SHEET_CHOICE: { title = gui_choice_title(me); break; }
@@ -23443,6 +23479,14 @@ static void gui_sheet_fill(Gui * const me)
             gui_more_fill(me);
             break;
         }
+        case GUI_SHEET_SLEEP: {
+            gui_sleep_fill(me);
+            break;
+        }
+        case GUI_SHEET_PINS: {
+            gui_rails_fill(me);
+            break;
+        }
         case GUI_SHEET_TIME: {
             gui_time_fill(me);
             break;
@@ -23795,12 +23839,9 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             break;
         }
         case GUI_SHEET_MORE: {
-            /* The flat Settings list. The brightness is a level a finger
-             * drags and the pad steps; Auto-lock, Rest after, the scene
-             * and Haptics step round their values where they stand, and the
-             * switches flip (gui_screen_act()); the rows that need a
-             * page of their own - Battery, Time, Kody, Self-test and
-             * About - are doors, on the top button and a tap. */
+            /* Every row of Settings is a door, on the top button and a tap:
+             * a page of its own, or the list of Kody's scenes or of the
+             * vibration (gui_screen_act()). */
             if ( (uint16_t)GUI_TAG_BRIGHT_VALUE == tag )
             {
                 gui_sheet_level_step(me, idx, step);
@@ -23836,6 +23877,11 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             {
                 gui_test_act(me, tag);
             }
+            break;
+        }
+        case GUI_SHEET_SLEEP:
+        case GUI_SHEET_PINS: {
+            gui_screen_act(me, tag, step);
             break;
         }
         case GUI_SHEET_TIME: {
@@ -24085,10 +24131,7 @@ static void gui_off_after_answer(Gui * const me, KodeConfigAnsEvt const * const 
         && (strcmp(a->value, me->off_word) != 0) )
     {
         (void)snprintf(me->off_word, sizeof(me->off_word), "%s", a->value);
-        if ( GUI_SHEET_MORE == me->sheet )
-        {
-            gui_sheet_refill(me);
-        }
+        gui_settings_moved(me);
     }
 }
 
@@ -24296,6 +24339,8 @@ static void gui_vol_answer(Gui * const me, KodeConfigAnsEvt const * const a)
     {
         return;
     }
+    bool const was_muted = (0U == me->vol);
+
     me->vol = (uint8_t)v;
     if ( 0U == v )
     {
@@ -24310,6 +24355,11 @@ static void gui_vol_answer(Gui * const me, KodeConfigAnsEvt const * const a)
     gui_vol_motor(me);
     gui_vib_scale_sync(me);
     kgui_screen_settings_volume(me->vol);
+    if ( was_muted != (0U == me->vol) )
+    {
+        /* The Vibration row says when silence holds the motor. */
+        gui_settings_moved(me);
+    }
 }
 
 #if CONFIG_KODEOS_WIFI
@@ -26342,7 +26392,7 @@ static void gui_wish_lost(Gui * const me)
         me->wifi_wish = (uint8_t)GUI_WISH_NONE;
         me->wifi_on   = me->wifi_real;
         gui_cc_paint(me);
-        if ( GUI_SHEET_WIFI == me->sheet )
+        if ( (GUI_SHEET_WIFI == me->sheet) || (GUI_SHEET_MORE == me->sheet) )
         {
             gui_sheet_refill(me);
         }
@@ -26352,7 +26402,7 @@ static void gui_wish_lost(Gui * const me)
         me->ble_wish = (uint8_t)GUI_WISH_NONE;
         me->ble_on   = me->ble_real;
         gui_cc_paint(me);
-        if ( GUI_SHEET_BLE == me->sheet )
+        if ( (GUI_SHEET_BLE == me->sheet) || (GUI_SHEET_MORE == me->sheet) )
         {
             gui_sheet_refill(me);
         }
@@ -28560,6 +28610,65 @@ static void gui_update_act(Gui * const me)
 }
 
 /**
+ * @brief A radio as its row of Settings sees it.
+ *
+ * @param me    The AO.
+ * @param which GUI_MORE_WIFI or GUI_MORE_BLE.
+ * @return What the row's words and its disc are read from.
+ */
+static kgui_setrow_radio_t gui_more_radio(Gui const * const me, uint8_t which)
+{
+    kgui_setrow_radio_t r = { false, me->radio_gave_up, me->radio_relinking, false };
+
+    if ( (uint8_t)GUI_MORE_WIFI == which )
+    {
+        r.on      = me->wifi_on;
+        r.seeking = me->radio_relinking || me->wifi_reconnecting;
+        r.linked  = me->wifi_linked;
+    }
+    else
+    {
+        r.on = me->ble_on;
+    }
+    return r;
+}
+
+/**
+ * @brief Whether what a row of Settings is about is on and working: its disc
+ *        is blue.
+ *
+ * Wi-Fi on its network, Bluetooth on, and a supply of the header giving
+ * current; no other row has an on.
+ *
+ * @param me    The AO.
+ * @param which A GuiMore.
+ * @return true for a blue disc.
+ */
+static bool gui_more_on(Gui const * const me, uint8_t which)
+{
+    kgui_setrow_radio_t const r  = gui_more_radio(me, which);
+    bool                      on = false;
+
+    if ( (uint8_t)GUI_MORE_WIFI == which )
+    {
+        on = (kgui_setrow_wifi(&r) == NULL);
+    }
+    else if ( (uint8_t)GUI_MORE_BLE == which )
+    {
+        on = r.on && !r.gave_up && !r.seeking;
+    }
+    else if ( (uint8_t)GUI_MORE_PINS == which )
+    {
+        on = me->rail_3v3 || me->rail_5v;
+    }
+    else
+    {
+        /* A page of readings and choices. */
+    }
+    return on;
+}
+
+/**
  * @brief What a row of More says under its name: the page's reading, in a
  *        few words.
  *
@@ -28579,19 +28688,14 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
             break;
         }
         case GUI_MORE_BAT: {
-            const char *how = "";
-
-            if ( (uint8_t)GUI_SET_BAT_CHG == me->bat_state )
-            {
-                how = ", charging";
-            }
-            (void)snprintf(out, cap, "%u %%%s", (unsigned)me->soc, how);
+            kgui_setrow_battery(gui_bat_known(me), me->soc,
+                                (uint8_t)GUI_SET_BAT_CHG == me->bat_state, out, cap);
             break;
         }
 #if CONFIG_KODEOS_WIFI
         case GUI_MORE_WIFI: {
-            const char * const w = gui_radio_words(me, me->wifi_on, me->wifi_linked,
-                                                   me->wifi_reconnecting);
+            kgui_setrow_radio_t const r = gui_more_radio(me, which);
+            const char * const w = kgui_setrow_wifi(&r);
             const char *say = me->wifi_ssid;
 
             if ( NULL != w )
@@ -28604,7 +28708,9 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
 #endif
 #if CONFIG_KODEOS_BLE
         case GUI_MORE_BLE: {
-            (void)snprintf(out, cap, "%s", gui_radio_words(me, me->ble_on, false, false));
+            kgui_setrow_radio_t const r = gui_more_radio(me, which);
+
+            (void)snprintf(out, cap, "%s", kgui_setrow_ble(&r));
             break;
         }
 #endif
@@ -28613,12 +28719,20 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
 
             if ( gui_local_tm(me, &t) )
             {
-                (void)snprintf(out, cap, "%02d:%02d", t.tm_hour, t.tm_min);
+                kgui_setrow_clock(t.tm_hour, t.tm_min, me->clock_12h, out, cap);
             }
             else
             {
                 (void)snprintf(out, cap, "Not set");
             }
+            break;
+        }
+        case GUI_MORE_SLEEP: {
+            (void)snprintf(out, cap, "%s", gui_sleep_words(me));
+            break;
+        }
+        case GUI_MORE_PINS: {
+            (void)snprintf(out, cap, "%s", kgui_setrow_pins(me->rail_3v3, me->rail_5v));
             break;
         }
         case GUI_MORE_KODY: {
@@ -28632,9 +28746,15 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
             break;
         }
         default: {
-            (void)snprintf(out, cap, "%s",
-                           khal_identity_valid() ? khal_identity_serial()
-                                                 : "KODE-DOT");
+            kdrv_slot_desc_t self;
+            char             version[KGUI_OSREL_VERSION_MAX];
+
+            version[0] = '\0';
+            if ( kdrv_running_desc(&self) == KODE_OK )
+            {
+                kgui_dtext_version(self.version, version, sizeof(version));
+            }
+            (void)snprintf(out, cap, "kodeOS %s", version);
             break;
         }
     }
@@ -28652,18 +28772,16 @@ static void gui_more_row(Gui * const me, uint8_t which)
     char             value[GUI_MORE_VALUE_MAX];
 
     gui_more_value(me, which, value, sizeof(value));
-    if ( gui_sheet_row(me, look.title, value, KUI_COLOR_SURFACE, look.glyph, NULL) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)((uint16_t)GUI_TAG_MORE + (uint16_t)which);
-    }
+    (void)gui_page_row(me, (uint16_t)((uint16_t)GUI_TAG_MORE + (uint16_t)which), look.title, value,
+                       look.glyph, KGUI_PAGEROW_OPEN, gui_more_on(me, which));
 }
 
 /**
  * @brief Write More: kshell's flat Settings list.
  *
- * Wi-Fi, Bluetooth and the battery, the time (its zone is on its page),
- * the settings that change where they stand, the rails' pages, and About
- * last: each row with its glyph, its name and what its page reads.
+ * Wi-Fi, Bluetooth and the battery, the time, when it sleeps, Kody's scene and
+ * the vibration, the header's supplies, the self-test, and About last: each
+ * row with its glyph, its name, what its page reads and the arrow that opens it.
  *
  * @param me The AO.
  */
@@ -28672,7 +28790,7 @@ static void gui_more_fill(Gui * const me)
     gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Settings", "");
     /* What a person looks for, first: the radios and the
      * battery, also here though their circles open them; the time; what
-     * changes where it stands; the self-test; and the Dot itself last. A
+     * is chosen from a list; the self-test; and the Dot itself last. A
      * radio the build has not got has no row here and no circle
      * (gui_set_absent()). */
 #if CONFIG_KODEOS_WIFI
@@ -28684,8 +28802,9 @@ static void gui_more_fill(Gui * const me)
     gui_more_row(me, (uint8_t)GUI_MORE_BAT);
     me->time_shown = gui_time_minute(me);
     gui_more_row(me, (uint8_t)GUI_MORE_TIME);
+    gui_more_row(me, (uint8_t)GUI_MORE_SLEEP);
     gui_screen_fill_more(me);
-    gui_rails_fill(me);
+    gui_more_row(me, (uint8_t)GUI_MORE_PINS);
     gui_more_row(me, (uint8_t)GUI_MORE_TEST);
     gui_more_row(me, (uint8_t)GUI_MORE_ABOUT);
 }
@@ -29204,6 +29323,8 @@ static void gui_more_act(Gui * const me, uint16_t tag)
         [GUI_MORE_WIFI]   = GUI_SHEET_WIFI,
         [GUI_MORE_BLE]    = GUI_SHEET_BLE,
         [GUI_MORE_TIME]   = GUI_SHEET_TIME,
+        [GUI_MORE_SLEEP]  = GUI_SHEET_SLEEP,
+        [GUI_MORE_PINS]   = GUI_SHEET_PINS,
     };
     uint16_t const which = (uint16_t)(tag - (uint16_t)GUI_TAG_MORE);
 
@@ -29521,6 +29642,11 @@ static void gui_sheet_tick(Gui * const me)
              * Time row); the face follows it on its tick the same way.
              * Nothing is asked of anyone. */
             gui_time_follow(me);
+            gui_rails_tick(me);
+            break;
+        }
+        case GUI_SHEET_PINS: {
+            gui_rails_tick(me);
             break;
         }
         case GUI_SHEET_CHOICE: {
@@ -34204,7 +34330,7 @@ static void gui_assets_notify(kgui_assets_ev_t ev, uint16_t arg)
                 gui_rest_reread(me);
             }
             if ( (GUI_SHEET_MORE == me->sheet) || (GUI_SHEET_KODY == me->sheet)
-                 || (GUI_SHEET_FAULT == me->sheet) )
+                 || (GUI_SHEET_FAULT == me->sheet) || gui_scene_list_up(me) )
             {
                 gui_sheet_refill(me);
             }
@@ -34940,7 +35066,7 @@ static void gui_zone_say(Gui const * const me)
  * only ever hold one of these.
  */
 static const GuiLock s_locks[] = {
-    { 30U,  "30 s",   "auto-lock after 30 s"   },
+    { 30U,  "30 sec", "auto-lock after 30 sec" },
     { 60U,  "1 min",  "auto-lock after 1 min"  },
     { 120U, "2 min",  "auto-lock after 2 min"  },
     { 300U, "5 min",  "auto-lock after 5 min"  },
@@ -35159,10 +35285,7 @@ static void gui_lock_config(Gui * const me, KodeConfigReqEvt const * const r)
     if ( r->set && (GUI_LOCK_COUNT > r->e) )
     {
         gui_lock_set(me, &s_locks[r->e]);
-        if ( (GUI_SHEET_MORE == me->sheet) || (GUI_SHEET_AUTOLOCK == me->sheet) )
-        {
-            gui_sheet_refill(me);
-        }
+        gui_settings_moved(me);
     }
     i = gui_lock_find(me->lock_s);
     if ( GUI_LOCK_COUNT <= i )
@@ -35390,10 +35513,7 @@ static void gui_sleep_config(Gui * const me, KodeConfigReqEvt const * const r)
     if ( r->set && (GUI_SLEEP_COUNT > r->e) )
     {
         gui_sleep_set(me, r->e);
-        if ( GUI_SHEET_MORE == me->sheet )
-        {
-            gui_sheet_refill(me);
-        }
+        gui_settings_moved(me);
     }
     i = gui_sleep_find(me->sleep_s);
     if ( GUI_SLEEP_COUNT <= i )
@@ -35652,10 +35772,10 @@ static void gui_scene_config(Gui * const me, KodeConfigReqEvt const * const r)
     {
         /* A read. */
     }
-    if ( r->set && (KODE_OK == st) && (GUI_SHEET_MORE == me->sheet) )
+    if ( r->set && (KODE_OK == st) )
     {
-        /* The Screen card shows the scene: built again with it. */
-        gui_sheet_refill(me);
+        /* Settings shows the scene, and its list the one chosen. */
+        gui_settings_moved(me);
     }
     (void)kode_config_answer(&me->super, r, st,
                              khal_nvs_get_str(GUI_NVS_NAMESPACE, GUI_NVS_KEY_SCENE,
@@ -35664,6 +35784,31 @@ static void gui_scene_config(Gui * const me, KodeConfigReqEvt const * const r)
 }
 
 /* ---- The interface settings ----------------------------------------------- */
+
+/**
+ * @brief A setting changed: whichever page shows settings reads it again.
+ *
+ * Settings, Sleep and Pins are built again, and a list of choices moves its
+ * tick where it stands.
+ *
+ * @param me The AO.
+ */
+static void gui_settings_moved(Gui * const me)
+{
+    if ( (GUI_SHEET_MORE == me->sheet) || (GUI_SHEET_SLEEP == me->sheet)
+        || (GUI_SHEET_PINS == me->sheet) )
+    {
+        gui_sheet_refill(me);
+    }
+    else if ( GUI_SHEET_CHOICE == me->sheet )
+    {
+        gui_choice_refresh(me);
+    }
+    else
+    {
+        /* No page that shows one is up. */
+    }
+}
 
 /**
  * @brief A flag as the byte the store keeps it in.
@@ -35683,8 +35828,8 @@ static uint8_t gui_flag_byte(bool on)
 }
 
 /**
- * @brief A setting of the interface has changed: keep it, say so, and build
- *        the Screen card again when it is up.
+ * @brief A setting of the interface has changed: keep it, say so, and have
+ *        the page that shows it read it again.
  *
  * The one tail of the three setters. The console and the card both come
  * through them, so a value is applied, stored and told in one way. The line
@@ -35707,10 +35852,7 @@ static void gui_pref_kept(Gui * const me, const char *key, uint8_t value,
         how = " (stored)";
     }
     KLOG_N(TAG, "%s: %s%s", key, word, how);
-    if ( GUI_SHEET_MORE == me->sheet )
-    {
-        gui_sheet_refill(me);
-    }
+    gui_settings_moved(me);
 }
 
 /**
@@ -35780,154 +35922,385 @@ static void gui_prefs_config(Gui * const me, KodeConfigReqEvt const * const r)
 }
 
 /**
- * @brief The next place round a ring of @p n places, going the way the pad
- *        pressed.
+ * @brief The time without input before it sleeps, as Settings and the Sleep
+ *        page say it.
  *
- * @param at  Where it stands, below @p n.
- * @param n   How many places there are.
- * @param dir -1 for the one before, anything else for the one after.
- * @return The place it goes to.
+ * @param me The AO.
+ * @return The words of one of s_locks.
  */
-static uint8_t gui_ring_next(uint8_t at, uint8_t n, int8_t dir)
+static const char *gui_sleep_words(Gui const * const me)
 {
-    uint8_t next = (uint8_t)((at + 1U) % n);
-
-    if ( 0 > dir )
-    {
-        next = (uint8_t)((at + (n - 1U)) % n);
-    }
-    return next;
+    return gui_lock_choice(gui_face_rest_s(me))->label;
 }
 
 /**
- * @brief Rest after: step the time to Rest round the times s_sleeps offers.
+ * @brief How many times Sleep after offers.
  *
- * @param me  The AO.
- * @param dir -1 for the one before, else the one after.
+ * @param me The AO.
+ * @return Every one of s_locks.
  */
-static void gui_screen_rest(Gui * const me, int8_t dir)
+static uint8_t gui_rest_count(Gui const * const me)
 {
-    /* One time for the person: the auto-lock and the rest go
-     * together. s_locks has the choices. */
-    uint32_t const now = (GUI_SLEEP_LOCK == me->sleep_s) ? me->lock_s : me->sleep_s;
-    GuiLock const * const next = &s_locks[gui_ring_next(gui_lock_find(now), GUI_LOCK_COUNT, dir)];
-    uint8_t const at = gui_sleep_find(next->s);
+    (void)me;
+    return GUI_LOCK_COUNT;
+}
 
-    gui_lock_set(me, next);
-    if ( GUI_SLEEP_COUNT > at )
+/**
+ * @brief The time to sleep in force, as its list numbers it.
+ *
+ * @param me The AO.
+ * @return Its place in s_locks; KGUI_CHOICE_NONE for a time it lacks.
+ */
+static uint8_t gui_rest_chosen(Gui const * const me)
+{
+    uint8_t at = gui_lock_find(gui_face_rest_s(me));
+
+    if ( GUI_LOCK_COUNT <= at )
     {
+        at = KGUI_CHOICE_NONE;
+    }
+    return at;
+}
+
+/**
+ * @brief One of the times Sleep after offers.
+ *
+ * @param me   The AO.
+ * @param item Its place in s_locks.
+ * @return Its words.
+ */
+static const char *gui_rest_name(Gui const * const me, uint8_t item)
+{
+    const char *name = "";
+
+    (void)me;
+    if ( GUI_LOCK_COUNT > item )
+    {
+        name = s_locks[item].label;
+    }
+    return name;
+}
+
+/**
+ * @brief Make a time the one it sleeps after.
+ *
+ * One time for the person: the auto-lock and Rest go together. A time Rest has
+ * no word for follows the auto-lock.
+ *
+ * @param me   The AO.
+ * @param item Its place in s_locks.
+ * @return false for a place the list lacks.
+ */
+static bool gui_rest_pick(Gui * const me, uint8_t item)
+{
+    bool const known = (GUI_LOCK_COUNT > item);
+
+    if ( known )
+    {
+        uint8_t at = gui_sleep_find(s_locks[item].s);
+
+        if ( GUI_SLEEP_COUNT <= at )
+        {
+            at = 0U;
+        }
+        gui_lock_set(me, &s_locks[item]);
         gui_sleep_set(me, at);
     }
-    else
-    {
-        /* A time the rest has no word for follows the auto-lock. */
-        gui_sleep_set(me, 0U);
-    }
-    gui_sheet_refill(me);
+    return known;
 }
 
 /**
- * @brief Kody's scene: step the face's scene round auto and the pack's
- *        scenes, the hour's pick between the last and the first.
+ * @brief How many times Turn off after offers.
  *
- * A scene is chosen the way a swipe chooses it (gui_face_scene_choose()),
- * and auto forgets the choice as `config key="scene" value="auto"` does
- * (gui_scene_auto()). A pack of one scene, the built-in one, has nothing to
- * step.
+ * The words and their order are AO_LowPower's row (kode_config_find()).
  *
- * @param me  The AO.
- * @param dir -1 for the one before, else the one after.
+ * @param me The AO.
+ * @return How many, 0 in a build without the setting.
  */
-static void gui_screen_scene(Gui * const me, int8_t dir)
-{
-    uint16_t const n = kgui_assets_scene_count();
-
-    if ( 0U < n )
-    {
-        /* The ring has the scenes and auto: auto is place 0. */
-        uint8_t const places = (uint8_t)(n + 1U);
-        uint8_t       at     = 0U;
-
-        if ( me->face_chosen && (me->face_scene_on < n) )
-        {
-            at = (uint8_t)(me->face_scene_on + 1U);
-        }
-        at = gui_ring_next(at, places, dir);
-        if ( 0U == at )
-        {
-            gui_scene_auto(me);
-        }
-        else
-        {
-            uint8_t const pick = (uint8_t)(at - 1U);
-
-            gui_face_scene_choose(me, (GuiSceneId)pick, "Screen card");
-        }
-        gui_sheet_refill(me);
-    }
-    else
-    {
-        KLOG_D(TAG, "screen: one scene only; nothing to step");
-    }
-}
-
-/**
- * @brief Auto-lock: step the time round the times s_locks offers, where it
- *        stands.
- *
- * @param me  The AO.
- * @param dir -1 for the one before, else the one after.
- */
-static void gui_screen_lock(Gui * const me, int8_t dir)
-{
-    uint8_t at = gui_lock_find(me->lock_s);
-
-    if ( GUI_LOCK_COUNT <= at )
-    {
-        at = gui_lock_find(GUI_LOCK_DEFAULT_S);
-    }
-    if ( GUI_LOCK_COUNT <= at )
-    {
-        at = 0U;
-    }
-    gui_lock_set(me, &s_locks[gui_ring_next(at, GUI_LOCK_COUNT, dir)]);
-    gui_sheet_refill(me);
-}
-
-/**
- * @brief Turn off after: step the time asleep round the words AO_LowPower
- *        offers.
- *
- * The words and their order are the owner's row (kode_config_find()). The row
- * shows the new word at once; the owner's answer is the one that stays
- * (gui_off_after_answer()). A step nobody could be asked for thuds.
- *
- * @param me  The AO.
- * @param dir -1 for the one before, else the one after.
- * @return true when the owner was asked for the new time.
- */
-static bool gui_screen_off(Gui * const me, int8_t dir)
+static uint8_t gui_off_count(Gui const * const me)
 {
     const kode_config_t * const row = kode_config_find(GUI_OFF_KEY);
-    bool asked = false;
+    uint8_t n = 0U;
 
-    if ( (NULL != row) && (NULL != row->enums) && (0U < row->n_enums) )
+    (void)me;
+    if ( (NULL != row) && (NULL != row->enums) )
     {
-        uint8_t const at = kgui_span_next(row->enums, row->n_enums, me->off_word, dir);
+        n = row->n_enums;
+    }
+    return n;
+}
 
-        if ( (at < row->n_enums) && gui_off_after_send(true, at) )
+/**
+ * @brief The time asleep before it turns off, as its list numbers it.
+ *
+ * @param me The AO.
+ * @return Its place; KGUI_CHOICE_NONE until its owner has said it.
+ */
+static uint8_t gui_off_chosen(Gui const * const me)
+{
+    const kode_config_t * const row = kode_config_find(GUI_OFF_KEY);
+    uint8_t const n  = gui_off_count(me);
+    uint8_t       at = KGUI_CHOICE_NONE;
+
+    for ( uint8_t i = 0U; (n > i) && (KGUI_CHOICE_NONE == at); ++i )
+    {
+        if ( strcmp(row->enums[i], me->off_word) == 0 )
         {
-            (void)snprintf(me->off_word, sizeof(me->off_word), "%s", row->enums[at]);
-            KLOG_N(TAG, "turn off after: %s asked", row->enums[at]);
-            gui_sheet_refill(me);
-            asked = true;
+            at = i;
         }
     }
-    if ( !asked )
+    return at;
+}
+
+/**
+ * @brief One of the times Turn off after offers.
+ *
+ * @param me   The AO.
+ * @param item Its place.
+ * @return Its words.
+ */
+static const char *gui_off_name(Gui const * const me, uint8_t item)
+{
+    const kode_config_t * const row = kode_config_find(GUI_OFF_KEY);
+    const char *name = "";
+
+    if ( gui_off_count(me) > item )
     {
-        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+        name = kgui_span_label(row->enums[item]);
+    }
+    return name;
+}
+
+/**
+ * @brief Ask for a time asleep before it turns off.
+ *
+ * The word shows at once; the owner's answer is the one that stays
+ * (gui_off_after_answer()).
+ *
+ * @param me   The AO.
+ * @param item Its place.
+ * @return false when the owner could not be asked: nothing changes.
+ */
+static bool gui_off_pick(Gui * const me, uint8_t item)
+{
+    const kode_config_t * const row = kode_config_find(GUI_OFF_KEY);
+    bool const asked = (gui_off_count(me) > item) && gui_off_after_send(true, item);
+
+    if ( asked )
+    {
+        (void)snprintf(me->off_word, sizeof(me->off_word), "%s", row->enums[item]);
+        KLOG_N(TAG, "turn off after: %s asked", row->enums[item]);
     }
     return asked;
+}
+
+/**
+ * @brief How many scenes the list of Kody's scenes offers.
+ *
+ * @param me The AO.
+ * @return The hour's pick and every scene of the pack.
+ */
+static uint8_t gui_scene_choices(Gui const * const me)
+{
+    uint16_t const n = kgui_assets_scene_count();
+    uint8_t        c = KGUI_CHOICE_NONE - 1U;
+
+    (void)me;
+    if ( (uint16_t)c > n )
+    {
+        c = (uint8_t)(n + 1U);
+    }
+    return c;
+}
+
+/**
+ * @brief The scene chosen, as its list numbers it: the hour's pick is item 0
+ *        and the pack's scenes follow.
+ *
+ * @param me The AO.
+ * @return Its place; KGUI_CHOICE_NONE for a scene kept that the pack lacks.
+ */
+static uint8_t gui_scene_chosen(Gui const * const me)
+{
+    uint8_t at = 0U;
+
+    if ( me->face_chosen && (kgui_assets_scene_count() > me->face_scene_on) )
+    {
+        at = (uint8_t)(me->face_scene_on + 1U);
+    }
+    else if ( '\0' != me->scene_stored[0] )
+    {
+        at = KGUI_CHOICE_NONE;
+    }
+    else
+    {
+        /* The hour picks. */
+    }
+    return at;
+}
+
+/**
+ * @brief One of the list of Kody's scenes, in the interface's words.
+ *
+ * @param me   The AO.
+ * @param item Its place.
+ * @return Its words, good until the next call.
+ */
+static const char *gui_scene_item(Gui const * const me, uint8_t item)
+{
+    static char words[GUI_SCENE_NAME_MAX + 1U];
+
+    (void)me;
+    if ( 0U == item )
+    {
+        kgui_scene_show(GUI_SCENE_AUTO, words, sizeof(words));
+    }
+    else
+    {
+        kgui_scene_show(kgui_assets_scene_name((uint16_t)item - 1U), words, sizeof(words));
+    }
+    return words;
+}
+
+/**
+ * @brief Put Kody in a scene, or leave it to the hour.
+ *
+ * A scene is chosen the way a swipe chooses it (gui_face_scene_choose()), and
+ * auto forgets the choice as `config key="scene" value="auto"` does
+ * (gui_scene_auto()).
+ *
+ * @param me   The AO.
+ * @param item Its place.
+ * @return false for a scene the pack no longer has: nothing changes.
+ */
+static bool gui_scene_pick(Gui * const me, uint8_t item)
+{
+    bool const known = (gui_scene_choices(me) > item);
+
+    if ( known && (0U == item) )
+    {
+        gui_scene_auto(me);
+    }
+    else if ( known )
+    {
+        gui_face_scene_choose(me, (GuiSceneId)(item - 1U), "Settings");
+    }
+    else
+    {
+        /* The pack was read again under the list. */
+    }
+    return known;
+}
+
+/**
+ * @brief How many levels the Vibration list offers.
+ *
+ * @param me The AO.
+ * @return Every one.
+ */
+static uint8_t gui_vib_count(Gui const * const me)
+{
+    (void)me;
+    return (uint8_t)KGUI_HAPTIC_LEVELS;
+}
+
+/**
+ * @brief The level the person chose, as its list numbers it.
+ *
+ * @param me The AO.
+ * @return Its place.
+ */
+static uint8_t gui_vib_chosen(Gui const * const me)
+{
+    return (uint8_t)me->haptic_pref;
+}
+
+/**
+ * @brief One of the levels the Vibration list offers.
+ *
+ * @param me   The AO.
+ * @param item Its place.
+ * @return Its words.
+ */
+static const char *gui_vib_name(Gui const * const me, uint8_t item)
+{
+    (void)me;
+    return kgui_prefs_haptic_label((kgui_haptic_level_t)item);
+}
+
+/**
+ * @brief Choose how much the interface buzzes: the click that ends the pick is
+ *        already at that level, so it is felt.
+ *
+ * @param me   The AO.
+ * @param item Its place.
+ * @return false for a place the list lacks.
+ */
+static bool gui_vib_pick(Gui * const me, uint8_t item)
+{
+    bool const known = ((uint8_t)KGUI_HAPTIC_LEVELS > item);
+
+    if ( known )
+    {
+        gui_pref_haptic(me, (kgui_haptic_level_t)item);
+    }
+    return known;
+}
+
+/** @brief The list Sleep after opens. */
+static const GuiChoice s_rest_choice = {
+    .back   = { GUI_SHEET_CHOICE, GUI_SHEET_SLEEP, (uint16_t)GUI_TAG_SCREEN_REST, "Sleep" },
+    .title  = "Sleep after",
+    .glyph  = &kui_glyph_moon_30,
+    .count  = &gui_rest_count,
+    .chosen = &gui_rest_chosen,
+    .name   = &gui_rest_name,
+    .pick   = &gui_rest_pick,
+};
+
+/** @brief The list Turn off after opens. */
+static const GuiChoice s_off_choice = {
+    .back   = { GUI_SHEET_CHOICE, GUI_SHEET_SLEEP, (uint16_t)GUI_TAG_SCREEN_OFF, "Sleep" },
+    .title  = "Turn off after",
+    .glyph  = &kui_glyph_power_30,
+    .count  = &gui_off_count,
+    .chosen = &gui_off_chosen,
+    .name   = &gui_off_name,
+    .pick   = &gui_off_pick,
+};
+
+/** @brief The list Kody's scene opens. */
+static const GuiChoice s_scene_choice = {
+    .back   = { GUI_SHEET_CHOICE, GUI_SHEET_MORE, (uint16_t)GUI_TAG_SCREEN_SCENE, "Settings" },
+    .title  = "Kody's scene",
+    .glyph  = &kui_glyph_scene_30,
+    .count  = &gui_scene_choices,
+    .chosen = &gui_scene_chosen,
+    .name   = &gui_scene_item,
+    .pick   = &gui_scene_pick,
+};
+
+/** @brief The list Vibration opens. */
+static const GuiChoice s_vib_choice = {
+    .back   = { GUI_SHEET_CHOICE, GUI_SHEET_MORE, (uint16_t)GUI_TAG_SCREEN_HAPTIC, "Settings" },
+    .title  = "Vibration",
+    .glyph  = &kui_glyph_vib_40,
+    .count  = &gui_vib_count,
+    .chosen = &gui_vib_chosen,
+    .name   = &gui_vib_name,
+    .pick   = &gui_vib_pick,
+};
+
+/**
+ * @brief Whether the list of Kody's scenes is up: a pack read again changes
+ *        what it lists.
+ *
+ * @param me The AO.
+ * @return true when it is.
+ */
+static bool gui_scene_list_up(Gui const * const me)
+{
+    return (GUI_SHEET_CHOICE == me->sheet) && (&s_scene_choice == me->choice);
 }
 
 /** @brief A setter of one of the Screen card's switches. */
@@ -35957,12 +36330,30 @@ static bool gui_screen_flip(Gui * const me, int8_t step, gui_flag_set_fn set,
 }
 
 /**
- * @brief Act on one of the Screen card's settings rows.
+ * @brief Open the list of one of the settings that are chosen from one.
  *
- * Rest after, Turn off after, Kody's scene and Haptics step round their
- * values on the top button, a tap and right, and back on left. Stay awake on USB and the
- * header's two supplies are switches, on the top button and a tap. Whatever changed
- * clicks after it changes, so the level that was just chosen is the one felt.
+ * @param me   The AO.
+ * @param step 0 for the top button and a tap; left and right open nothing.
+ * @param what The list.
+ * @return true when it was asked for.
+ */
+static bool gui_screen_list(Gui * const me, int8_t step, GuiChoice const * const what)
+{
+    bool const open = (0 == step);
+
+    if ( open )
+    {
+        gui_choice_open(me, what);
+    }
+    return open;
+}
+
+/**
+ * @brief Act on a row of Settings, Sleep or Pins that is no page's door.
+ *
+ * Sleep after, Turn off after, Kody's scene and Vibration open their list.
+ * Stay awake and the header's two supplies are switches. All on the top button
+ * and a tap; left and right do nothing. What opened or changed clicks.
  *
  * @param me   The AO.
  * @param tag  The row's tag.
@@ -35970,35 +36361,24 @@ static bool gui_screen_flip(Gui * const me, int8_t step, gui_flag_set_fn set,
  */
 static void gui_screen_act(Gui * const me, uint16_t tag, int8_t step)
 {
-    int8_t dir = 1;
-    bool   changed = true;
+    bool changed = false;
 
-    if ( 0 > step )
-    {
-        dir = -1;
-    }
     switch ( tag )
     {
-        case GUI_TAG_SCREEN_LOCK: {
-            gui_screen_lock(me, dir);
-            break;
-        }
         case GUI_TAG_SCREEN_REST: {
-            gui_screen_rest(me, dir);
+            changed = gui_screen_list(me, step, &s_rest_choice);
             break;
         }
         case GUI_TAG_SCREEN_OFF: {
-            changed = gui_screen_off(me, dir);
+            changed = gui_screen_list(me, step, &s_off_choice);
             break;
         }
         case GUI_TAG_SCREEN_SCENE: {
-            gui_screen_scene(me, dir);
+            changed = gui_screen_list(me, step, &s_scene_choice);
             break;
         }
         case GUI_TAG_SCREEN_HAPTIC: {
-            gui_pref_haptic(me, (kgui_haptic_level_t)gui_ring_next(
-                                    (uint8_t)me->haptic_pref,
-                                    (uint8_t)KGUI_HAPTIC_LEVELS, dir));
+            changed = gui_screen_list(me, step, &s_vib_choice);
             break;
         }
         case GUI_TAG_SCREEN_USB: {
@@ -36006,7 +36386,6 @@ static void gui_screen_act(Gui * const me, uint16_t tag, int8_t step)
             break;
         }
         case GUI_TAG_SCREEN_3V3: {
-            changed = false;
             if ( 0 == step )
             {
                 changed = gui_rail_3v3_ask(me);
@@ -36014,7 +36393,6 @@ static void gui_screen_act(Gui * const me, uint16_t tag, int8_t step)
             break;
         }
         case GUI_TAG_SCREEN_5V: {
-            changed = false;
             if ( 0 == step )
             {
                 changed = gui_rail_5v_ask(me);
@@ -36022,7 +36400,6 @@ static void gui_screen_act(Gui * const me, uint16_t tag, int8_t step)
             break;
         }
         default: {
-            changed = false;
             break;
         }
     }
@@ -36033,39 +36410,23 @@ static void gui_screen_act(Gui * const me, uint16_t tag, int8_t step)
 }
 
 /**
- * @brief How a header supply's row says its state.
+ * @brief One supply's row of the Pins page.
  *
- * @param on    The rail is on.
- * @param asked A switch of it is waiting for its answer.
- * @param cable A cable is in, which keeps the boost from starting; false for
- *              a rail a cable does not stop.
- * @return "Switching", "On", "Only on battery" (off, and a cable in) or "Off".
+ * @param me    The AO.
+ * @param tag   The row's tag.
+ * @param name  The pin, as the board has it printed.
+ * @param glyph What rides in its disc.
+ * @param r     The supply.
  */
-static const char *gui_rail_word(bool on, bool asked, bool cable)
+static void gui_rail_row(Gui * const me, uint16_t tag, const char *name, const void *glyph,
+                         kgui_setrow_rail_t const *r)
 {
-    const char *word = "Off";
-
-    if ( asked )
-    {
-        word = "Switching";
-    }
-    else if ( on )
-    {
-        word = "On";
-    }
-    else if ( cable )
-    {
-        word = "Only on battery";
-    }
-    else
-    {
-        /* Off, and nothing keeps it off. */
-    }
-    return word;
+    (void)gui_page_row(me, tag, name, kgui_setrow_rail(r), glyph, KGUI_PAGEROW_SWITCH,
+                       kgui_setrow_rail_switch(r));
 }
 
 /**
- * @brief The rail's two rows of Settings: the header's 3.3 V and 5 V.
+ * @brief The Pins page: the header's 3.3 V and 5 V.
  *
  * Neither is stored. The 3.3 V is the module's supply, switched by the C5
  * (AO_Radio); the 5 V is the PMIC's boost from the cell (AO_Power), which
@@ -36075,22 +36436,68 @@ static const char *gui_rail_word(bool on, bool asked, bool cable)
  */
 static void gui_rails_fill(Gui * const me)
 {
+    kgui_setrow_rail_t const v5 = { me->rail_5v, me->rail_5v_asked, me->rail_5v_want, me->vbus };
+
+    gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Pins", "");
 #if CONFIG_KODEOS_RADIO
-    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_3V3, "Pins 3.3 V",
-                   gui_rail_word(me->rail_3v3, me->rail_3v3_asked, false),
-                   me->rail_3v3, true, &kui_glyph_chip_30);
+    kgui_setrow_rail_t const v33 = { me->rail_3v3, me->rail_3v3_asked, me->rail_3v3_want, false };
+
+    gui_rail_row(me, (uint16_t)GUI_TAG_SCREEN_3V3, "3.3 V", &kui_glyph_chip_30, &v33);
 #endif
-    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_5V, "Pins 5 V",
-                   gui_rail_word(me->rail_5v, me->rail_5v_asked, me->vbus),
-                   me->rail_5v, true, &kui_glyph_bolt);
+    gui_rail_row(me, (uint16_t)GUI_TAG_SCREEN_5V, "5 V", &kui_glyph_bolt, &v5);
+}
+
+/**
+ * @brief Say that a supply did not switch: a thud, and in red on its page.
+ *
+ * @param me   The AO.
+ * @param v5   The 5 V; false for the 3.3 V.
+ * @param want What was asked of it.
+ */
+static void gui_rail_failed(Gui const * const me, bool v5, bool want)
+{
+    (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+    if ( GUI_SHEET_PINS == me->sheet )
+    {
+        kgui_hint_alert(kgui_setrow_rail_failed(v5, want));
+    }
+}
+
+/**
+ * @brief Give up on a supply whose switch nobody answered.
+ *
+ * Asked on the tick of the pages that show one. The row says again where the
+ * supply stands; an answer that comes later still moves it.
+ *
+ * @param me The AO.
+ */
+static void gui_rails_tick(Gui * const me)
+{
+    uint32_t const now = khal_time_ms();
+
+    if ( me->rail_3v3_asked && ((now - me->rail_3v3_ms) >= GUI_RAIL_LOST_MS) )
+    {
+        me->rail_3v3_asked = false;
+        KLOG_W(TAG, "header 3.3 V: no answer in %u ms", (unsigned)GUI_RAIL_LOST_MS);
+        gui_rail_failed(me, false, me->rail_3v3_want);
+        gui_settings_moved(me);
+    }
+    if ( me->rail_5v_asked && ((now - me->rail_5v_ms) >= GUI_RAIL_LOST_MS) )
+    {
+        me->rail_5v_asked = false;
+        KLOG_W(TAG, "header 5 V: no answer in %u ms", (unsigned)GUI_RAIL_LOST_MS);
+        gui_rail_failed(me, true, me->rail_5v_want);
+        gui_settings_moved(me);
+    }
 }
 
 /**
  * @brief Ask AO_Radio to switch the header's 3.3 V the other way.
  *
  * One switch at a time: a press while one waits is refused with a thud. The
- * row says Switching until EXP_POWER_SIG ends it. A switch AO_Radio had no
- * room for is refused the same way, and the row stays as it was.
+ * row's switch moves at once and says what it is doing until EXP_POWER_SIG
+ * ends it, or gui_rails_tick() does. A switch AO_Radio had no room for is
+ * refused the same way, and the row stays as it was.
  *
  * @param me The AO.
  * @return true when the switch was asked.
@@ -36111,13 +36518,16 @@ static bool gui_rail_3v3_ask(Gui * const me)
         if ( exp_power_request(on) )
         {
             me->rail_3v3_asked = true;
+            me->rail_3v3_want  = on;
+            me->rail_3v3_ms    = khal_time_ms();
             KLOG_N(TAG, "header 3.3 V: %s asked", gui_on_off(on));
-            gui_sheet_refill(me);
+            gui_settings_moved(me);
             asked = true;
         }
         else
         {
-            gui_radio_refused("header 3.3 V");
+            KLOG_W(TAG, "header 3.3 V: AO_Radio is busy; nothing is asked");
+            gui_rail_failed(me, false, on);
         }
     }
 #else
@@ -36130,8 +36540,9 @@ static bool gui_rail_3v3_ask(Gui * const me)
  * @brief Ask AO_Power to switch the header's 5 V the other way.
  *
  * One switch at a time, and no boost while a cable is in: AO_Power refuses
- * it then, so the row says so and a press is a thud. The row says Switching
- * until POWER_CTRL_SIG ends it.
+ * it then, so the row says so and a press is a thud. The row's switch moves at
+ * once and says what it is doing until POWER_CTRL_SIG ends it, or
+ * gui_rails_tick() does.
  *
  * @param me The AO.
  * @return true when the switch was asked.
@@ -36151,16 +36562,19 @@ static bool gui_rail_5v_ask(Gui * const me)
     }
     else
     {
-        int32_t value = 1;
+        bool const on    = !me->rail_5v;
+        int32_t    value = 0;
 
-        if ( me->rail_5v )
+        if ( on )
         {
-            value = 0;
+            value = 1;
         }
         me->rail_5v_asked = true;
+        me->rail_5v_want  = on;
+        me->rail_5v_ms    = khal_time_ms();
         power_ctrl_request((uint8_t)POWER_CTRL_BOOST, value);
-        KLOG_N(TAG, "header 5 V: %s asked", gui_on_off(0 != value));
-        gui_sheet_refill(me);
+        KLOG_N(TAG, "header 5 V: %s asked", gui_on_off(on));
+        gui_settings_moved(me);
         asked = true;
     }
     return asked;
@@ -36196,39 +36610,59 @@ static void gui_screen_row(Gui * const me, uint16_t tag, const char *name,
 }
 
 /**
- * @brief The Screen card's settings after the brightness and the auto-lock:
- *        Rest after, Turn off after, Kody's scene, Haptics, Motion and
- *        Stay awake on USB.
+ * @brief The Sleep page: when it sleeps, when it turns off, and whether a
+ *        cable keeps it awake.
  *
- * Each row says its value in the second line; a switch wears Kody blue when it
- * is on and says "On", so colour is never the only sign. The card scrolls.
  * Turn off after is AO_LowPower's setting and has a row only in a build that
  * has it.
  *
  * @param me The AO.
  */
-static void gui_screen_fill_more(Gui * const me)
+static void gui_sleep_fill(Gui * const me)
 {
-    uint32_t const asleep = (GUI_SLEEP_LOCK == me->sleep_s) ? me->lock_s : me->sleep_s;
+    const char *awake = "Off";
 
-    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_REST, "Sleep after",
-                   gui_lock_choice(asleep)->label, false, false,
-                   &kui_glyph_moon_30);
+    if ( me->usb_awake )
+    {
+        awake = "On USB power";
+    }
+    gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Sleep", "");
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_SCREEN_REST, "Sleep after", gui_sleep_words(me),
+                       &kui_glyph_moon_30, KGUI_PAGEROW_OPEN, false);
     if ( kode_config_find(GUI_OFF_KEY) != NULL )
     {
-        gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_OFF, "Turn off after",
-                       kgui_span_label(me->off_word), false, false,
-                       &kui_glyph_power_30);
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_SCREEN_OFF, "Turn off after",
+                           kgui_span_label(me->off_word), &kui_glyph_power_30, KGUI_PAGEROW_OPEN,
+                           false);
     }
-    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_SCENE, "Kody's scene",
-                   kgui_scene_label(gui_scene_word(me)), false, false,
-                   &kui_glyph_scene_30);
-    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_HAPTIC, "Vibration",
-                   kgui_prefs_haptic_label(me->haptic_pref), false, false,
-                   &kui_glyph_vib_40);
-    gui_screen_row(me, (uint16_t)GUI_TAG_SCREEN_USB, "Stay awake",
-                   me->usb_awake ? "On USB power" : "Off", me->usb_awake, true,
-                   &kui_glyph_cup_28);
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_SCREEN_USB, "Stay awake", awake, &kui_glyph_cup_28,
+                       KGUI_PAGEROW_SWITCH, me->usb_awake);
+}
+
+/**
+ * @brief Settings' two rows that open a list and no page: Kody's scene and
+ *        Vibration.
+ *
+ * With one scene to be in there is nothing to choose, and the row is only
+ * read.
+ *
+ * @param me The AO.
+ */
+static void gui_screen_fill_more(Gui * const me)
+{
+    kgui_pagerow_kind_t kind = KGUI_PAGEROW_OPEN;
+    char                scene[GUI_SCENE_NAME_MAX + 1U];
+
+    if ( 1U >= kgui_assets_scene_count() )
+    {
+        kind = KGUI_PAGEROW_READ;
+    }
+    kgui_scene_show(gui_scene_word(me), scene, sizeof(scene));
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_SCREEN_SCENE, "Kody's scene", scene,
+                       &kui_glyph_scene_30, kind, false);
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_SCREEN_HAPTIC, "Vibration",
+                       kgui_setrow_vibration(me->haptic_pref, 0U == me->vol), &kui_glyph_vib_40,
+                       KGUI_PAGEROW_OPEN, false);
 }
 
 #if CONFIG_KODEOS_CONSOLE
@@ -37594,6 +38028,10 @@ void Gui_ctor(void)
     me->rail_3v3_asked  = false;
     me->rail_5v         = false;
     me->rail_5v_asked   = false;
+    me->rail_3v3_want   = false;
+    me->rail_5v_want    = false;
+    me->rail_3v3_ms     = 0U;
+    me->rail_5v_ms      = 0U;
     me->curtain_arm     = false;
     me->card_arm        = false;
     me->fade_obj        = NULL;
@@ -39104,11 +39542,11 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                     gui_bat_refresh(me);
                 }
             }
-            else if ( (GUI_SHEET_MORE == me->sheet)
+            else if ( ((GUI_SHEET_MORE == me->sheet) || (GUI_SHEET_PINS == me->sheet))
                      && ((was_5v != me->rail_5v) || (was_vbus != me->vbus)) )
             {
-                /* The header's 5 V row is a switch whose state, or whose
-                 * reason to stay off, moved: the rows are made again. */
+                /* The header's 5 V is on or off, or its reason to stay off
+                 * moved: the rows are made again. */
                 gui_sheet_refill(me);
             }
             else if ( GUI_SHEET_MORE == me->sheet )
@@ -39171,16 +39609,13 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 else if ( mine )
                 {
                     KLOG_W(TAG, "header 5 V: AO_Power refused it (%u)", (unsigned)c->rc);
-                    (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+                    gui_rail_failed(me, true, me->rail_5v_want);
                 }
                 else
                 {
                     /* The console's refusal: the console said it. */
                 }
-                if ( GUI_SHEET_MORE == me->sheet )
-                {
-                    gui_sheet_refill(me);
-                }
+                gui_settings_moved(me);
             }
             status = Q_HANDLED();
             break;
@@ -39201,16 +39636,13 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             {
                 KLOG_W(TAG, "header 3.3 V: the radio did not switch it (%u)",
                        (unsigned)x->rc);
-                (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+                gui_rail_failed(me, false, me->rail_3v3_want);
             }
             else
             {
                 /* The console's: the console said it. */
             }
-            if ( GUI_SHEET_MORE == me->sheet )
-            {
-                gui_sheet_refill(me);
-            }
+            gui_settings_moved(me);
             status = Q_HANDLED();
             break;
         }
@@ -39325,7 +39757,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             me->radio_gave_up = r->gave_up;
             gui_c5_judged(me, r->c5_fit);
             if ( (GUI_SHEET_ABOUT == me->sheet)
-                || (((GUI_SHEET_WIFI == me->sheet) || (GUI_SHEET_BLE == me->sheet))
+                || (((GUI_SHEET_WIFI == me->sheet) || (GUI_SHEET_BLE == me->sheet)
+                     || (GUI_SHEET_MORE == me->sheet))
                     && ((was_relinking != me->radio_relinking)
                         || (was_gave_up != me->radio_gave_up))) )
             {
@@ -39443,6 +39876,11 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                 {
                     gui_sheet_refill(me);
                 }
+            }
+            if ( (GUI_SHEET_MORE == me->sheet) && !same )
+            {
+                /* The Wi-Fi row's words, and its disc. */
+                gui_sheet_refill(me);
             }
             /* And the keypad, whose join this may be the answer to. */
             gui_kbd_wifi_state(me, w);
@@ -39775,7 +40213,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
              * to the Bluetooth sheet. The one exception is the blink, and
              * that is a tick's business rather than a repaint's. */
             gui_cc_paint(me);
-            if ( !same && (GUI_SHEET_BLE == me->sheet) )
+            if ( !same && ((GUI_SHEET_BLE == me->sheet) || (GUI_SHEET_MORE == me->sheet)) )
             {
                 gui_sheet_refill(me);
             }

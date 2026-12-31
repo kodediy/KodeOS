@@ -130,6 +130,8 @@ run_suite kgui_clock -Ifont_shim -I"$sdk/kdrv/clocks/include" test_kgui_clock.c 
 run_suite kgui_trim test_kgui_trim.c ../kgui_trim.c
 # What the Self-test page says about a run: counts in, words out.
 run_suite kgui_selftest test_kgui_selftest.c ../kgui_selftest.c
+# What the rows of Settings say, measured in the font they wear.
+run_suite kgui_setrow -Ifont_shim test_kgui_setrow.c ../kgui_setrow.c kgui_text_px.c $fonts
 # Kody's line drawing at Rest is pure too.
 run_suite kgui_rest test_kgui_rest.c ../kgui_rest.c
 # What the motor does for the volume's stop and the Vibration row, and the

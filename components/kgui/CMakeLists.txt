@@ -44,6 +44,7 @@ idf_component_register(
          "kgui_rise.c"
          "kgui_scene_label.c"
          "kgui_selftest.c"
+         "kgui_setrow.c"
          "kgui_span_label.c"
          "kgui_shelf.c"
          "kgui_tilt.c"
