@@ -129,6 +129,22 @@ void test_the_ends_of_a_remove_fit_a_hint(void)
     }
 }
 
+/* The radios' and the keypad's hints fit the same line. */
+void test_the_radio_hints_fit(void)
+{
+    static const char * const HINTS[] = {
+        "Couldn't turn it on", "Couldn't forget it", "Busy. Try again", "Tap Pair new device",
+        "Type 8 or more", "Type the name", "Wrong password", "Couldn't connect",
+        "Network not found", "Weak signal"
+    };
+
+    for ( size_t i = 0U; (sizeof(HINTS) / sizeof(HINTS[0])) > i; ++i )
+    {
+        TEST_ASSERT_LESS_OR_EQUAL_INT32_MESSAGE(KGUI_HINT_WORDS_W,
+                                                kgui_text_px(&kui_font_body, HINTS[i]), HINTS[i]);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -138,5 +154,6 @@ int main(void)
     RUN_TEST(test_every_title_fits_the_page_bar);
     RUN_TEST(test_the_details_line_says_the_same_title);
     RUN_TEST(test_the_ends_of_a_remove_fit_a_hint);
+    RUN_TEST(test_the_radio_hints_fit);
     return UNITY_END();
 }
