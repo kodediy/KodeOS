@@ -50,6 +50,7 @@ idf_component_register(
          "kgui_trim.c"
          "kgui_welcome.c"
          "kgui_wface.c"
+         "kgui_typing.c"
          "kgui_wifi.c"
          "kgui_syscard.c"
          "kgui_sysscreen.c"

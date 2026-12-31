@@ -135,7 +135,7 @@ void test_the_radio_hints_fit(void)
     static const char * const HINTS[] = {
         "Couldn't turn it on", "Couldn't forget it", "Busy. Try again", "Tap Pair new device",
         "Type 8 or more", "Type the name", "Wrong password", "Couldn't connect",
-        "Network not found", "Weak signal"
+        "Network not found", "Weak signal", "Password is full", "Name is full"
     };
 
     for ( size_t i = 0U; (sizeof(HINTS) / sizeof(HINTS[0])) > i; ++i )

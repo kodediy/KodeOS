@@ -11,20 +11,19 @@
 #include "kbsp_board.h"
 #include "kui.h"
 #include "kgui_screens.h"
+#include "kgui_typing.h"
 
 /* ---- The layout ------------------------------------------------------------- */
 
 #define KBD_CARD_W        ((int32_t)KBSP_LCD_H_RES)  /**< The card is as wide as the glass. */
 #define KBD_SIDE_PX       18                                           /**< The margin the field, the switch and the keys keep from the glass sides (kshell's 18). */
 #define KBD_GAP_PX        10                                           /**< Between two keys across, and between the field and the pill. */
-#define KBD_TITLE_Y       24                                           /**< Where the network's name starts: kshell's title row. */
-#define KBD_TITLE_W       260                        /**< How wide the name may be before it is cut with dots: clear of the card's top corners at its row. */
-#define KBD_FIELD_Y       44                                           /**< The field's top: the card's first row, no title over it. */
+#define KBD_FIELD_Y       60                                           /**< The field's top, under the page's title. */
 #define KBD_FIELD_X       (KBD_SIDE_PX + KBD_FIELD_INSET)               /**< The field's left: inset so its focus ring stays inside the glass's top corners (review of 5-nov). */
 #define KBD_FIELD_INSET   16                                           /**< How far in from the keys' sides the field stands, each side. */
-#define KBD_FIELD_H       64                                           /**< The field's height, and the pill's: one capsule (kshell's 64). */
+#define KBD_FIELD_H       56                                           /**< The field's height, and the pill's: one capsule. */
 #define KBD_GO_W          200                                          /**< The yellow pill's width: centred under the keys, the primary action at the foot (ui-dot). */
-#define KBD_GO_Y          418                                          /**< The yellow pill's top, under the keys and far from the field's Show. */
+#define KBD_GO_Y          422                                          /**< The yellow pill's top, under the keys and far from the field's Show. */
 #define KBD_FIELD_W       (KBD_ROW_W - (2 * KBD_FIELD_INSET))          /**< The field takes the row less its insets: the password has the room. */
 #define KBD_SHOW_WORD_W   64                                           /**< The field's right end keeps this for its "Show" or "Hide". */
 #define KBD_FIELD_PAD     20                         /**< Between the field's end and its first character. */
@@ -41,7 +40,8 @@
 #define KBD_KEYS_BOTTOM   (KBD_KEYS_Y + (KBD_KEY_ROWS * KBD_KEY_H) + ((KBD_KEY_ROWS - 1) * KBD_KEY_GAP_Y)) /**< Where the last row of keys ends. */
 #define KBD_FOOT_MIN      28                         /**< The least card left under the last row, for a capsule at the side margin to clear the glass's corner. */
 #define KBD_LABEL_GAP     6  
-#define KBD_KEY_INK_PAD   6                          /**< The room a key keeps clear of its edges: its letters are cut to fit what is left beside the digit. */
+#define KBD_KEY_INK_PAD   3                          /**< The room a key keeps clear of its edges when all its letters fit beside the digit. */
+#define KBD_KEY_CUT_PAD   8                          /**< ...and when they do not, and are cut to what is left. */
                         /**< Between a key's digit and its letters. */
 #define KBD_ROW_SHOW      0U                         /**< The focus row of the field's Show, at the top. */
 #define KBD_FIRST_KEY_ROW 1U                         /**< The focus row of the first row of keys. */
@@ -59,6 +59,7 @@
 #define KBD_CARET_H       30                         /**< The caret's height. */
 #define KBD_CARET_R       2                          /**< The caret's corner. */
 #define KBD_CARET_GAP     3                          /**< Between the last character and the caret. */
+#define KBD_MORE          "..."                      /**< Before the end of a shown text whose start does not fit. */
 #define KBD_PH_GAP        6                          /**< Between the caret and what the empty field asks for. */
 #define KBD_ROOM_PX       (KBD_FIELD_W - (2 * KBD_FIELD_PAD) - KBD_CARET_W - KBD_CARET_GAP - KBD_SHOW_WORD_W) /**< The width the characters may take, with the caret after them and Show at the end. */
 #define KBD_DOTS_MAX      16U                        /**< How many dots fit in the field with no plain character after them: the room over the pitch, rounded down. */
@@ -71,7 +72,7 @@
 #define KBD_KNOB          20                         /**< Its knob's diameter. */
 #define KBD_KNOB_INSET    3                          /**< Between the knob and the switch's end. */
 #define KBD_LETTERS_PCT   70                         /**< How much of the ink a key's letters keep, as the kit's second lines do. */
-#define KBD_DIM_PCT       40                         /**< How much of itself the yellow pill keeps while the keypad is held. */
+#define KBD_DIM_PCT       40                         /**< How much of themselves the keys and the pill keep while the keypad is held. */
 #define KBD_PRESSED_PCT   35                         /**< How solid the Show password row's ground is while it is pressed. */
 #define KBD_LETTERS_MAX   12U                        /**< Room for a key's letters and the terminator. */
 
@@ -120,10 +121,11 @@ static const kgui_kbd_ctl_t CTL_ALL[KGUI_KBD_CTL_COUNT] = {
 /** What the keypad has made on the card; every pointer is NULL while it is not open. */
 typedef struct {
     lv_obj_t *root;                         /**< The transparent object that covers the card. */
-    lv_obj_t *title;                        /**< The network's name. */
     lv_obj_t *field;                        /**< The dark capsule. */
     lv_obj_t *ph;                           /**< What the empty field asks for, or the word of a hold. */
     lv_obj_t *txt;                          /**< The plain characters the field shows. */
+    lv_obj_t *pend;                         /**< The character its key can still change. */
+    lv_obj_t *more;                         /**< KBD_MORE, before a text whose start does not fit. */
     lv_obj_t *dot[KBD_DOTS_MAX];            /**< The dots of the hidden characters, in a row from the field's left. */
     lv_obj_t *caret;                        /**< The yellow caret. */
     lv_obj_t *go_txt;                       /**< The yellow pill's word. */
@@ -136,17 +138,24 @@ typedef struct {
 
 /** What the keypad knows about the text and the focus. The text is a secret. */
 typedef struct {
-    kui_multitap_t mt;                      /**< The text and its rules. */
+    kgui_typing_t mt;                       /**< The text and its rules. */
     char shown[KBD_SHOWN_MAX];              /**< The plain characters the field shows. */
+    char last[2];                           /**< The pending character, which the field shows apart. */
     kgui_kbd_ctl_t focus;                   /**< The control with the ring. */
+    kui_multitap_mode_t mode;               /**< The mode the keys' words are drawn for. */
     uint8_t col;                            /**< The column of keys the focus last stood in. */
     bool secret;                            /**< The text is a password: hidden, with the switch to show it. */
     bool show;                              /**< Show password is on. */
     bool plain;                             /**< The last character was drawn plain at the last redraw. */
+    bool pending;                           /**< ...and as one its key can still change. */
+    bool parked;                            /**< The text outlives the objects: another card covers the keypad. */
+    bool swallow;                           /**< The press on the glass was a hold: its click is nothing. */
+    bool empty_ok;                          /**< An empty text can be sent. */
     uint8_t min;                            /**< Below this many characters the pill is grey. */
     const char *status;                     /**< The word of a hold, or NULL. */
     const char *placeholder;                /**< What the empty field asks for. */
     kgui_kbd_tap_fn tap;                    /**< What a finger on a control asks of the owner. */
+    kgui_kbd_held_fn held;                  /**< What a finger resting on a key asks of the owner. */
 } kbd_state_t;
 
 static kbd_ui_t    s_ui;   /**< The objects. */
@@ -247,6 +256,35 @@ static kgui_kbd_ctl_t kbd_row_ctl(uint8_t row, uint8_t col)
 }
 
 /**
+ * @brief How many of a key's letters fit beside its digit.
+ *
+ * @param chars The letters.
+ * @param n     How many there are.
+ * @param pad   The room kept clear at each edge of the key, in pixels.
+ * @return How many fit, one at the least.
+ */
+static size_t kbd_letters_fit(const char *chars, size_t n, int32_t pad)
+{
+    int32_t room = KBD_KEY_W - (2 * pad) - KBD_LABEL_GAP
+                   - (int32_t)lv_font_get_glyph_width(&kui_font_digits_34, (uint32_t)'0', 0U);
+    size_t keep = 0U;
+
+    while ( (keep < n) && (0 <= room) )
+    {
+        room -= (int32_t)lv_font_get_glyph_width(&kui_font_body, (uint32_t)(unsigned char)chars[keep], 0U);
+        if ( 0 <= room )
+        {
+            keep++;
+        }
+    }
+    if ( 0U == keep )
+    {
+        keep = 1U;
+    }
+    return keep;
+}
+
+/**
  * @brief The letters a key wears small in a mode, as the typing's own table has them.
  *
  * The table ends a key's cycle on its own digit, which the large digit says
@@ -278,27 +316,13 @@ static void kbd_letters(kui_multitap_key_t key, kui_multitap_mode_t mode, char *
         else if ( 1U < n )
         {
             /* A key is 118 px wide: key 1's seven symbols would run past both
-             * edges onto the black, where Soft Black ink is lost. Cut the
-             * letters to the room beside the digit (the apocrifa shows ".@!#?"). */
-            int32_t const room = KBD_KEY_W - (2 * KBD_KEY_INK_PAD) - KBD_LABEL_GAP
-                                 - (int32_t)lv_font_get_glyph_width(&kui_font_digits_34, (uint32_t)'0', 0U);
-            int32_t used = 0;
-            size_t keep = 0U;
+             * edges onto the black, where Soft Black ink is lost. WXYZ, the
+             * widest four, fit whole. */
+            size_t keep = kbd_letters_fit(chars, n, KBD_KEY_INK_PAD);
 
-            while ( keep < n )
+            if ( n > keep )
             {
-                int32_t const w = (int32_t)lv_font_get_glyph_width(&kui_font_body, (uint32_t)(unsigned char)chars[keep], 0U);
-
-                if ( (used + w) > room )
-                {
-                    break;
-                }
-                used += w;
-                keep++;
-            }
-            if ( 0U == keep )
-            {
-                keep = 1U;
+                keep = kbd_letters_fit(chars, n, KBD_KEY_CUT_PAD);
             }
             (void)snprintf(out, cap, "%.*s", (int)keep, chars);
         }
@@ -314,7 +338,9 @@ static void kbd_letters(kui_multitap_key_t key, kui_multitap_mode_t mode, char *
 /** What the field shows of a text: how many dots, then plain characters. */
 typedef struct {
     size_t dots;     /**< How many hidden characters it draws as dots. */
+    int32_t more_w;  /**< How wide KBD_MORE is before the plain characters, in pixels; 0 without it. */
     int32_t text_w;  /**< How wide the plain characters after them are, in pixels; 0 for none. */
+    int32_t pend_w;  /**< How wide the pending character after those is, in pixels; 0 for none. */
 } kbd_view_t;
 
 /**
@@ -358,43 +384,77 @@ static size_t kbd_tail(const char *text, size_t len, int32_t room, int32_t *used
 }
 
 /**
- * @brief Say what the field shows: the dots and the plain characters after them.
+ * @brief The width of a character of the field with the space after it.
+ *
+ * @param c The character.
+ * @return The width, in pixels.
+ */
+static int32_t kbd_char_w(char c)
+{
+    return (int32_t)lv_font_get_glyph_width(&kui_font_name, (uint32_t)(unsigned char)c, 0U)
+           + KBD_LETTER_SPACE;
+}
+
+/**
+ * @brief Say what the field shows: the dots, the plain characters after them and the pending one.
  *
  * Hidden, the field draws a dot for every character but the last while that
  * one is plain (kui_multitap_show_plain()); shown, it draws the end of the
- * text plain, whole characters from the right, as many as fit. What does not
- * fit is the start of the text, which stays in the multitap.
+ * text plain, whole characters from the right, as many as fit, with KBD_MORE
+ * before them when some do not. What does not fit is the start of the text,
+ * which stays in the multitap. The pending character is apart: it is drawn in
+ * the caret's yellow.
  *
  * @param now_ms The clock now.
- * @return The dots and the width of the plain characters.
+ * @return The dots and the widths of what follows them.
  */
 static kbd_view_t kbd_compose(uint32_t now_ms)
 {
-    const char *const text = kui_multitap_text(&s_st.mt);
-    size_t const len = kui_multitap_len(&s_st.mt);
-    bool const last_plain = kui_multitap_show_plain(&s_st.mt, now_ms);
+    const char *const text = kui_multitap_text(&s_st.mt.mt);
+    size_t const len = kui_multitap_len(&s_st.mt.mt);
+    bool const last_plain = kui_multitap_show_plain(&s_st.mt.mt, now_ms);
     bool const plain_all = s_st.show || !s_st.secret;
-    kbd_view_t view = { 0U, 0 };
-    size_t first = len;
+    kbd_view_t view = { 0U, 0, 0, 0 };
+    size_t end = len;
+    size_t first;
+    int32_t room = KBD_ROOM_PX;
 
-    s_st.plain = last_plain;
+    s_st.plain   = last_plain;
+    s_st.pending = kui_multitap_pending(&s_st.mt.mt) && (0U < len);
+    kbd_zero(s_st.last, sizeof(s_st.last));
+    if ( s_st.pending )
+    {
+        end--;
+        s_st.last[0] = text[end];
+        view.pend_w  = kbd_char_w(text[end]);
+        room -= view.pend_w;
+    }
+    first = end;
     if ( plain_all )
     {
-        first = kbd_tail(text, len, KBD_ROOM_PX, &view.text_w);
+        first = kbd_tail(text, end, room, &view.text_w);
+        if ( 0U < first )
+        {
+            for ( size_t i = 0U; '\0' != KBD_MORE[i]; i++ )
+            {
+                view.more_w += (int32_t)lv_font_get_glyph_width(&kui_font_name,
+                                                                (uint32_t)(unsigned char)KBD_MORE[i], 0U);
+            }
+            first = kbd_tail(text, end, room - view.more_w, &view.text_w);
+        }
     }
-    else if ( last_plain && (0U < len) )
+    else if ( last_plain && (0U < end) && !s_st.pending )
     {
-        first = kbd_tail(&text[len - 1U], 1U, KBD_ROOM_PX, &view.text_w) + (len - 1U);
-        view.dots = len - 1U;
+        first = kbd_tail(&text[end - 1U], 1U, room, &view.text_w) + (end - 1U);
+        view.dots = end - 1U;
     }
     else
     {
-        view.dots = len;
+        view.dots = end;
     }
     if ( 0U < view.dots )
     {
-        int32_t const room = KBD_ROOM_PX - view.text_w;
-        int32_t const fit  = room / KBD_DOT_PITCH;
+        int32_t const fit = (room - view.text_w) / KBD_DOT_PITCH;
 
         if ( (size_t)fit < view.dots )
         {
@@ -405,7 +465,7 @@ static kbd_view_t kbd_compose(uint32_t now_ms)
         size_t n = 0U;
 
         kbd_zero(s_st.shown, sizeof(s_st.shown));
-        for ( size_t i = first; i < len; i++ )
+        for ( size_t i = first; i < end; i++ )
         {
             s_st.shown[n] = text[i];
             n++;
@@ -416,7 +476,7 @@ static kbd_view_t kbd_compose(uint32_t now_ms)
 }
 
 /**
- * @brief Draw the field: the dots, the plain characters and the caret; what it asks for while it is empty; or the word of a hold.
+ * @brief Draw the field: the dots, the plain characters and the caret, or the pending character in its place; what it asks for while it is empty; or the word of a hold.
  *
  * @param now_ms The clock now.
  */
@@ -425,7 +485,7 @@ static void kbd_field_paint(uint32_t now_ms)
     if ( NULL != s_ui.root )
     {
         kbd_view_t const view = kbd_compose(now_ms);
-        bool const empty = (kui_multitap_len(&s_st.mt) == 0U);
+        bool const empty = (kui_multitap_len(&s_st.mt.mt) == 0U);
         bool const typed = (NULL == s_st.status) && !empty;
         int32_t const dots_w = (int32_t)view.dots * KBD_DOT_PITCH;
 
@@ -433,6 +493,8 @@ static void kbd_field_paint(uint32_t now_ms)
         {
             lv_obj_set_hidden(s_ui.dot[i], !(typed && (i < view.dots)));
         }
+        lv_obj_set_hidden(s_ui.more, !(typed && (0 < view.more_w)));
+        lv_obj_set_hidden(s_ui.pend, !(typed && s_st.pending));
         if ( NULL != s_st.status )
         {
             lv_label_set_text_static(s_ui.ph, s_st.status);
@@ -452,7 +514,8 @@ static void kbd_field_paint(uint32_t now_ms)
         }
         else
         {
-            int32_t caret_x = KBD_FIELD_PAD + dots_w + view.text_w;
+            int32_t const text_x = KBD_FIELD_PAD + dots_w + view.more_w;
+            int32_t caret_x = text_x + view.text_w;
 
             if ( 0 < view.text_w )
             {
@@ -460,11 +523,13 @@ static void kbd_field_paint(uint32_t now_ms)
             }
             /* Static: the label points at s_st.shown, so LVGL never holds a copy of the text. */
             lv_label_set_text_static(s_ui.txt, s_st.shown);
-            lv_obj_align(s_ui.txt, LV_ALIGN_LEFT_MID, KBD_FIELD_PAD + dots_w, 0);
+            lv_label_set_text_static(s_ui.pend, s_st.last);
+            lv_obj_align(s_ui.txt, LV_ALIGN_LEFT_MID, text_x, 0);
+            lv_obj_align(s_ui.pend, LV_ALIGN_LEFT_MID, caret_x, 0);
             lv_obj_align(s_ui.caret, LV_ALIGN_LEFT_MID, caret_x, 0);
             lv_obj_set_hidden(s_ui.ph, true);
             lv_obj_set_hidden(s_ui.txt, 0 == view.text_w);
-            lv_obj_set_hidden(s_ui.caret, false);
+            lv_obj_set_hidden(s_ui.caret, s_st.pending);
         }
     }
 }
@@ -479,9 +544,15 @@ static void kbd_show_paint(void)
         /* kd_interruptor: on, the track is the action yellow and the knob is
          * ink; off, a grey track and a light knob. Blue is Kody's and the
          * connections', never a switch. */
+        const char *word = "Show";
+
+        if ( s_st.show )
+        {
+            word = "Hide";
+        }
         if ( NULL != s_show_word )
         {
-            lv_label_set_text_static(s_show_word, s_st.show ? "Hide" : "Show");
+            lv_label_set_text_static(s_show_word, word);
         }
         if ( s_st.show )
         {
@@ -499,41 +570,74 @@ static void kbd_show_paint(void)
 }
 
 /**
- * @brief Dim the yellow pill while the keypad is held, and give it back after.
+ * @brief Dress the yellow pill for the text, and dim it and the keys while the keypad is held.
  */
 static void kbd_go_paint(void)
 {
     if ( NULL != s_ui.root )
     {
-        lv_opa_t opa = LV_OPA_COVER;
-        bool const short_text = (kui_multitap_len(&s_st.mt) < (size_t)s_st.min);
+        lv_opa_t   opa    = LV_OPA_COVER;
+        lv_color_t ground = lv_color_hex(KUI_PALETTE_BOLD_YELLOW);
+        lv_color_t ink    = KUI_COLOR_ON_ACCENT;
 
         if ( NULL != s_st.status )
         {
             opa = KUI_OPA_PCT(KBD_DIM_PCT);
         }
-        lv_obj_set_style_opa(s_ui.ctl[KGUI_KBD_CTL_GO], opa, 0);
-        /* Grey until the text is long enough to be worth sending (the
-         * apocrifa's keypad): yellow means it can be pressed. */
-        lv_obj_set_style_bg_color(s_ui.ctl[KGUI_KBD_CTL_GO],
-                                  short_text ? KUI_COLOR_REST : lv_color_hex(KUI_PALETTE_BOLD_YELLOW), 0);
+        for ( size_t i = 0U; (size_t)KGUI_KBD_CTL_COUNT > i; i++ )
+        {
+            if ( KGUI_KBD_CTL_SHOW != CTL_ALL[i] )
+            {
+                /* The ground alone: the words stay legible on it. */
+                lv_obj_set_style_bg_opa(s_ui.ctl[i], opa, 0);
+            }
+        }
+        lv_obj_set_hidden(s_ui.ctl[KGUI_KBD_CTL_SHOW], !s_st.secret || (NULL != s_st.status));
+        /* Grey until the text can be sent: yellow means it can be pressed. */
+        if ( !kgui_typing_enough(kui_multitap_len(&s_st.mt.mt), s_st.min, s_st.empty_ok) )
+        {
+            ground = KUI_COLOR_REST;
+            ink    = KUI_COLOR_TEXT_ON_BG;
+        }
+        lv_obj_set_style_bg_color(s_ui.ctl[KGUI_KBD_CTL_GO], ground, 0);
         if ( NULL != s_ui.go_txt )
         {
-            lv_obj_set_style_text_color(s_ui.go_txt,
-                                        short_text ? KUI_COLOR_TEXT_ON_BG : KUI_COLOR_ON_ACCENT, 0);
+            lv_obj_set_style_text_color(s_ui.go_txt, ink, 0);
         }
     }
 }
 
 /**
- * @brief Delete held by a finger: the field empties (the apocrifa's).
+ * @brief A finger rests on a key: its click will be nothing, and the owner hears of the hold.
  *
- * @param e The long press.
+ * @param e The long press; its target is one of the keys.
  */
-static void kbd_delete_held(lv_event_t *e)
+static void kbd_long_pressed(lv_event_t *e)
+{
+    lv_obj_t const *const target = lv_event_get_target_obj(e);
+
+    s_st.swallow = true;
+    if ( NULL != s_st.held )
+    {
+        for ( size_t i = 0U; (size_t)KGUI_KBD_CTL_COUNT > i; i++ )
+        {
+            if ( s_ui.ctl[i] == target )
+            {
+                s_st.held(CTL_ALL[i]);
+            }
+        }
+    }
+}
+
+/**
+ * @brief A finger goes down on a control: its click counts until it proves to be a hold.
+ *
+ * @param e The press.
+ */
+static void kbd_pressed(lv_event_t *e)
 {
     (void)e;
-    kgui_keyboard_clear();
+    s_st.swallow = false;
 }
 
 /**
@@ -555,10 +659,11 @@ static int32_t kbd_rise(void)
  */
 static void kbd_keys_paint(void)
 {
-    kui_multitap_mode_t const mode = kui_multitap_mode(&s_st.mt);
+    kui_multitap_mode_t const mode = kui_multitap_mode(&s_st.mt.mt);
 
     if ( NULL != s_ui.root )
     {
+        s_st.mode = mode;
         for ( size_t g = 0U; (size_t)KUI_MULTITAP_KEYS > g; g++ )
         {
             kui_multitap_key_t const key = KEY_OF[g];
@@ -649,7 +754,7 @@ static void kbd_clicked(lv_event_t *e)
 {
     lv_obj_t const *const target = lv_event_get_target_obj(e);
 
-    if ( NULL != s_st.tap )
+    if ( (NULL != s_st.tap) && !s_st.swallow )
     {
         for ( size_t i = 0U; (size_t)KGUI_KBD_CTL_COUNT > i; i++ )
         {
@@ -683,9 +788,10 @@ static lv_obj_t *kbd_control(kgui_kbd_ctl_t ctl, int32_t x, int32_t y, int32_t w
          * pad-or-finger switch (gui_ring_visible()) hides it for a touch. */
         lv_obj_add_style(obj, &kui_style_ring, LV_STATE_CHECKED);
         (void)lv_obj_add_event_cb(obj, &kbd_clicked, LV_EVENT_CLICKED, NULL);
-        if ( KGUI_KBD_CTL_DELETE == ctl )
+        (void)lv_obj_add_event_cb(obj, &kbd_pressed, LV_EVENT_PRESSED, NULL);
+        if ( (KGUI_KBD_CTL_GO != ctl) && (KGUI_KBD_CTL_SHOW != ctl) )
         {
-            (void)lv_obj_add_event_cb(obj, &kbd_delete_held, LV_EVENT_LONG_PRESSED, NULL);
+            (void)lv_obj_add_event_cb(obj, &kbd_long_pressed, LV_EVENT_LONG_PRESSED, NULL);
         }
         s_ui.ctl[ctl] = obj;
     }
@@ -714,29 +820,7 @@ static lv_obj_t *kbd_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t c
 }
 
 /**
- * @brief The network's name, centred under the handle.
- *
- * @return true when it stands.
- */
-static bool kbd_build_title(void)
-{
-    s_ui.title = kbd_label(s_ui.root, &kui_font_name, KUI_COLOR_TEXT_ON_BG);
-    if ( NULL != s_ui.title )
-    {
-        lv_obj_set_size(s_ui.title, KBD_TITLE_W, lv_font_get_line_height(&kui_font_name));
-        lv_obj_align(s_ui.title, LV_ALIGN_TOP_MID, 0, KBD_TITLE_Y);
-        lv_label_set_long_mode(s_ui.title, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_style_text_align(s_ui.title, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_text(s_ui.title, "");
-        /* No title: the network is the one the person just picked. The
-         * label stays for the code that writes it. */
-        lv_obj_set_hidden(s_ui.title, true);
-    }
-    return NULL != s_ui.title;
-}
-
-/**
- * @brief The field: a dark capsule, the characters, what it asks for and the caret.
+ * @brief The field: a dark capsule, the characters, the pending one, what it asks for and the caret.
  *
  * @return true when all of it stands.
  */
@@ -750,6 +834,13 @@ static bool kbd_build_field(void)
         lv_obj_set_style_radius(s_ui.field, KUI_RADIUS_GLASS, 0);
         s_ui.ph  = kbd_label(s_ui.field, &kui_font_name, KUI_COLOR_TEXT_MUTED);
         s_ui.txt = kbd_label(s_ui.field, &kui_font_name, KUI_COLOR_TEXT_ON_BG);
+        s_ui.pend = kbd_label(s_ui.field, &kui_font_name, lv_color_hex(KUI_PALETTE_BOLD_YELLOW));
+        s_ui.more = kbd_label(s_ui.field, &kui_font_name, KUI_COLOR_TEXT_MUTED);
+        if ( NULL != s_ui.more )
+        {
+            lv_label_set_text_static(s_ui.more, KBD_MORE);
+            lv_obj_align(s_ui.more, LV_ALIGN_LEFT_MID, KBD_FIELD_PAD, 0);
+        }
         if ( NULL != s_ui.txt )
         {
             lv_obj_set_style_text_letter_space(s_ui.txt, KBD_LETTER_SPACE, 0);
@@ -774,7 +865,8 @@ static bool kbd_build_field(void)
             lv_obj_set_style_radius(s_ui.caret, KBD_CARET_R, 0);
         }
     }
-    bool ok = (NULL != s_ui.field) && (NULL != s_ui.ph) && (NULL != s_ui.txt) && (NULL != s_ui.caret);
+    bool ok = (NULL != s_ui.field) && (NULL != s_ui.ph) && (NULL != s_ui.txt) && (NULL != s_ui.pend) && (NULL != s_ui.more)
+              && (NULL != s_ui.caret);
 
     for ( size_t i = 0U; (size_t)KBD_DOTS_MAX > i; i++ )
     {
@@ -970,10 +1062,6 @@ static bool kbd_build(lv_obj_t *card)
     ok = (NULL != s_ui.root);
     if ( ok )
     {
-        ok = kbd_build_title();
-    }
-    if ( ok )
-    {
         ok = kbd_build_field();
     }
     if ( ok )
@@ -993,11 +1081,17 @@ static bool kbd_build(lv_obj_t *card)
 
 /* ---- The module's calls ------------------------------------------------------- */
 
-bool kgui_keyboard_open(lv_obj_t *card, kgui_kbd_tap_fn tap)
+bool kgui_keyboard_open(lv_obj_t *card, kgui_kbd_tap_fn tap, kgui_kbd_held_fn held)
 {
     bool ok = (NULL != s_ui.root);
 
-    s_st.tap = tap;
+    s_st.tap  = tap;
+    s_st.held = held;
+    if ( ok )
+    {
+        /* Over whatever the card was given since. */
+        lv_obj_move_foreground(s_ui.root);
+    }
     if ( (!ok) && (NULL != card) )
     {
         ok = kbd_build(card);
@@ -1015,11 +1109,25 @@ bool kgui_keyboard_open(lv_obj_t *card, kgui_kbd_tap_fn tap)
 
 void kgui_keyboard_close(void)
 {
-    kgui_keyboard_wipe();
+    if ( !s_st.parked )
+    {
+        kgui_keyboard_wipe();
+    }
     if ( NULL != s_ui.root )
     {
         lv_obj_delete(s_ui.root);
         kbd_forget_ui();
+        /* The labels are gone, and what they pointed at goes with them. */
+        kbd_zero(s_st.shown, sizeof(s_st.shown));
+        kbd_zero(s_st.last, sizeof(s_st.last));
+    }
+}
+
+void kgui_keyboard_park(void)
+{
+    if ( NULL != s_ui.root )
+    {
+        s_st.parked = true;
     }
 }
 
@@ -1032,19 +1140,22 @@ void kgui_keyboard_set(const kgui_kbd_spec_t *spec, uint32_t now_ms)
 {
     if ( (NULL != s_ui.root) && (NULL != spec) )
     {
-        kui_multitap_init(&s_st.mt, spec->cap);
+        if ( !s_st.parked )
+        {
+            kgui_typing_init(&s_st.mt, spec->cap, spec->text);
+        }
+        s_st.parked      = false;
         kbd_zero(s_st.shown, sizeof(s_st.shown));
         s_st.secret      = spec->secret;
         s_st.min         = spec->min;
+        s_st.empty_ok    = spec->empty_ok;
         s_st.show        = false;
         s_st.plain       = false;
         s_st.status      = NULL;
         s_st.placeholder = spec->placeholder;
         s_st.focus       = KGUI_KBD_CTL_K5;
         s_st.col         = (uint8_t)(((unsigned int)KGUI_KBD_CTL_K5 - (unsigned int)KGUI_KBD_CTL_K1) % (unsigned int)KBD_KEY_COLS);
-        lv_label_set_text(s_ui.title, spec->title);
         lv_label_set_text_static(s_ui.go_txt, spec->go);
-        lv_obj_set_hidden(s_ui.ctl[KGUI_KBD_CTL_SHOW], !spec->secret);
         kbd_keys_paint();
         kbd_show_paint();
         kbd_go_paint();
@@ -1055,28 +1166,18 @@ void kgui_keyboard_set(const kgui_kbd_spec_t *spec, uint32_t now_ms)
 
 void kgui_keyboard_wipe(void)
 {
-    kui_multitap_clear(&s_st.mt);
+    kgui_typing_clear(&s_st.mt);
     kbd_zero(s_st.shown, sizeof(s_st.shown));
-    s_st.show   = false;
-    s_st.plain  = false;
-    s_st.status = NULL;
+    kbd_zero(s_st.last, sizeof(s_st.last));
+    s_st.show    = false;
+    s_st.plain   = false;
+    s_st.pending = false;
+    s_st.parked  = false;
+    s_st.status  = NULL;
     if ( NULL != s_ui.root )
     {
         kbd_keys_paint();
         kbd_show_paint();
-        kbd_go_paint();
-        kbd_field_paint(0U);
-    }
-}
-
-void kgui_keyboard_clear(void)
-{
-    if ( (NULL != s_ui.root) && (NULL == s_st.status) && (kui_multitap_len(&s_st.mt) > 0U) )
-    {
-        kui_multitap_clear(&s_st.mt);
-        kbd_zero(s_st.shown, sizeof(s_st.shown));
-        s_st.plain = false;
-        kbd_keys_paint();
         kbd_go_paint();
         kbd_field_paint(0U);
     }
@@ -1180,44 +1281,49 @@ kgui_kbd_ctl_t kgui_keyboard_focused(void)
 }
 
 /**
- * @brief Press one of the twelve keys through the multitap's rules.
+ * @brief Redraw what a press or a hold of a key changed.
  *
- * @param ctl    A key.
+ * @param r      What the typing did.
  * @param now_ms The clock now.
- * @return What the press did.
+ * @return What it is to the owner.
  */
-static kgui_kbd_result_t kbd_press_key(kgui_kbd_ctl_t ctl, uint32_t now_ms)
+static kgui_kbd_result_t kbd_typed(kui_multitap_result_t r, uint32_t now_ms)
 {
-    size_t const g = (size_t)((unsigned int)ctl - (unsigned int)KGUI_KBD_CTL_K1);
-    kui_multitap_result_t const r = kui_multitap_press(&s_st.mt, KEY_OF[g], now_ms);
     kgui_kbd_result_t res = KGUI_KBD_EDITED;
 
-    switch ( r )
+    if ( KUI_MULTITAP_FULL == r )
     {
-        case KUI_MULTITAP_STEPPED: {
-            kbd_keys_paint();
-            break;
-        }
-        case KUI_MULTITAP_FULL: {
-            res = KGUI_KBD_FULL;
-            break;
-        }
-        case KUI_MULTITAP_EMPTY:
-        case KUI_MULTITAP_IGNORED: {
-            res = KGUI_KBD_NONE;
-            break;
-        }
-        default: {
-            /* Typed, cycled or deleted: the field below says it. */
-            break;
-        }
+        res = KGUI_KBD_FULL;
+    }
+    else if ( (KUI_MULTITAP_EMPTY == r) || (KUI_MULTITAP_IGNORED == r) )
+    {
+        res = KGUI_KBD_NONE;
+    }
+    else
+    {
+        /* Typed, cycled, deleted or another mode: the card below says it. */
     }
     if ( KGUI_KBD_NONE != res )
     {
+        if ( kui_multitap_mode(&s_st.mt.mt) != s_st.mode )
+        {
+            kbd_keys_paint();
+        }
         kbd_field_paint(now_ms);
         kbd_go_paint();
     }
     return res;
+}
+
+/**
+ * @brief The key of the multitap a control is.
+ *
+ * @param ctl One of the twelve keys.
+ * @return The key.
+ */
+static kui_multitap_key_t kbd_key_of(kgui_kbd_ctl_t ctl)
+{
+    return KEY_OF[(size_t)((unsigned int)ctl - (unsigned int)KGUI_KBD_CTL_K1)];
 }
 
 kgui_kbd_result_t kgui_keyboard_press(kgui_kbd_ctl_t ctl, uint32_t now_ms)
@@ -1242,8 +1348,20 @@ kgui_kbd_result_t kgui_keyboard_press(kgui_kbd_ctl_t ctl, uint32_t now_ms)
         }
         else
         {
-            res = kbd_press_key(ctl, now_ms);
+            res = kbd_typed(kgui_typing_press(&s_st.mt, kbd_key_of(ctl), now_ms), now_ms);
         }
+    }
+    return res;
+}
+
+kgui_kbd_result_t kgui_keyboard_long(kgui_kbd_ctl_t ctl, uint32_t now_ms)
+{
+    kgui_kbd_result_t res = KGUI_KBD_NONE;
+
+    if ( (NULL != s_ui.root) && (NULL == s_st.status)
+        && (KGUI_KBD_CTL_GO != ctl) && (KGUI_KBD_CTL_SHOW != ctl) )
+    {
+        res = kbd_typed(kgui_typing_hold(&s_st.mt, kbd_key_of(ctl), now_ms), now_ms);
     }
     return res;
 }
@@ -1252,9 +1370,13 @@ void kgui_keyboard_tick(uint32_t now_ms)
 {
     if ( NULL != s_ui.root )
     {
-        kui_multitap_tick(&s_st.mt, now_ms);
+        if ( kgui_typing_tick(&s_st.mt, now_ms) )
+        {
+            kbd_keys_paint();
+        }
         if ( (NULL == s_st.status)
-            && (kui_multitap_show_plain(&s_st.mt, now_ms) != s_st.plain) )
+            && ((kui_multitap_show_plain(&s_st.mt.mt, now_ms) != s_st.plain)
+                || (kui_multitap_pending(&s_st.mt.mt) != s_st.pending)) )
         {
             kbd_field_paint(now_ms);
         }
@@ -1263,17 +1385,17 @@ void kgui_keyboard_tick(uint32_t now_ms)
 
 const char *kgui_keyboard_text(void)
 {
-    return kui_multitap_text(&s_st.mt);
+    return kui_multitap_text(&s_st.mt.mt);
 }
 
 size_t kgui_keyboard_len(void)
 {
-    return kui_multitap_len(&s_st.mt);
+    return kui_multitap_len(&s_st.mt.mt);
 }
 
 const char *kgui_keyboard_mode_word(void)
 {
-    return MODE_WORD[(size_t)kui_multitap_mode(&s_st.mt)];
+    return MODE_WORD[(size_t)kui_multitap_mode(&s_st.mt.mt)];
 }
 
 bool kgui_keyboard_shows_all(void)

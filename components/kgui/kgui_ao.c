@@ -79,6 +79,7 @@
 #include "kgui_ring.h"     /* the Ring, on the glass's edge and round an icon */
 #include "kgui_return.h"   /* the first frame after an app, and how long it waits for the list */
 #include "kgui_welcome.h"  /* the landing on the face after Welcome */
+#include "kgui_typing.h"   /* when a typed text can be sent */
 #include "kgui_wifi.h"     /* the radios' rows' words, and why a join failed */
 #include "kgui_trim.h"     /* a name without the spaces at its ends */
 #include "kgui_selftest.h" /* what the Self-test page says about the last run */
@@ -878,16 +879,14 @@ enum {
 #define GUI_KBD_HIDDEN       "Other network"       /**< The Wi-Fi list's last row, and the keypad's title until the name is in. */
 #define GUI_KBD_JOIN         "Join"                /**< The yellow pill while a password is typed. */
 #define GUI_KBD_NEXT         "Next"                /**< The yellow pill while a hidden network's name is typed. */
-#define GUI_KBD_JOIN_DOT_MS  400U                  /**< One more dot after Joining. */
-#define GUI_KBD_JOINED       "Joined"              /**< The outcome of a join that worked. */
 #define GUI_KBD_REFUSED      "Couldn't connect"      /**< The outcome of a join that got no answer, or no start. */
 #define GUI_KBD_PASS_FULL    "Password is full"    /**< A 64th character was refused. */
 #define GUI_KBD_NAME_FULL    "Name is full"        /**< A 33rd character of a name was refused. */
-#define GUI_KBD_NEED_PASS    "Type the password"   /**< Join with nothing typed, for a network that has a password. */
-#define GUI_KBD_SHORT_PASS   "Needs 8 characters"    /**< Join with fewer than WPA's eight. */
+#define GUI_KBD_SHORT_PASS   "Type 8 or more"      /**< Join with fewer than WPA's eight. */
 #define GUI_KBD_PASS_MIN     8U                    /**< WPA2 and WPA3 passwords are 8 characters at the least. */
 #define GUI_KBD_NEED_NAME    "Type the name"       /**< Next with nothing typed. */
-#define GUI_KBD_SCANNING     "Scanning, try again" /**< Join while the radio is still looking for networks: it would refuse. */
+#define GUI_KBD_JOINING_WORD "Connecting"          /**< What the field says while the join is out. */
+#define GUI_KBD_PASS_ANY     "Password, if any"    /**< What the empty field asks for when the network may have no password. */
 #define GUI_WIFI_NAME_W      276                   /**< The widest a network's name is on its row, in pixels. */
 #define GUI_WIFI_LINKED_W    236                   /**< ...and on the row of the one in use, which has an arrow. */
 #define GUI_WIFI_TITLE_W     230                   /**< The widest a network's name is as a title, in pixels. */
@@ -3254,7 +3253,8 @@ typedef struct {
                               *   one. It words a join that fails.          */
     uint16_t kbd_door;       /**< The tag of the Wi-Fi row that opened the keypad,
                               *   where the ring goes back to.              */
-    uint8_t  kbd_join_dot;   /**< How many dots after Joining, less one. */
+    bool     kbd_back;       /**< The keypad a system card covered is on its way
+                              *   back, with its text (gui_sheet_reopen()).   */
     uint32_t kbd_join_ms;    /**< khal_time_ms() when the join was asked for. */
     bool     kbd_secret;     /**< The keypad is up and holds the pad's lines back
                               *   from the log (gui_secret_begin()).         */
@@ -3585,11 +3585,19 @@ static void gui_net_close(Gui * const me);
 static void gui_wifi_forget_ask(Gui * const me, const char *ssid);
 static void gui_kbd_begin(Gui * const me, const char *ssid, bool hidden,
                           int8_t rssi, uint16_t door);
-static void gui_kbd_apply(Gui const * const me);
+static void gui_kbd_apply(Gui const * const me, const char *text);
+static void gui_kbd_title(Gui * const me);
+static void gui_kbd_park(Gui * const me);
+static void gui_kbd_unpark(Gui * const me);
+static bool gui_kbd_returns(Gui const * const me);
+static bool gui_kbd_name_again(Gui * const me);
 static void gui_kbd_fill(Gui * const me);
 static void gui_kbd_forget(Gui * const me);
 static void gui_kbd_secret(Gui * const me, bool on);
 static void gui_kbd_act(Gui * const me, kgui_kbd_ctl_t ctl);
+static void gui_kbd_answer(Gui * const me, kgui_kbd_result_t r);
+static void gui_kbd_long(Gui * const me, kgui_kbd_ctl_t ctl);
+static void gui_kbd_held(kgui_kbd_ctl_t ctl);
 static void gui_kbd_go(Gui * const me);
 static void gui_kbd_tapped(kgui_kbd_ctl_t ctl);
 static void gui_kbd_pad(kdrv_button_t b);
@@ -3597,7 +3605,7 @@ static void gui_kbd_press_focus(Gui * const me);
 static void gui_kbd_tick(Gui * const me);
 static void gui_kbd_wifi_state(Gui * const me, WifiStateEvt const * const w);
 static void gui_kbd_joined(Gui * const me);
-static void gui_kbd_failed(Gui * const me, const char *words);
+static void gui_kbd_failed(Gui * const me, const char *words, bool lost);
 static const char *gui_kbd_stage_name(uint8_t stage);
 #if CONFIG_KODEOS_CHANNEL
 static void gui_wifi_chan_switch(Gui * const me);
@@ -25378,35 +25386,74 @@ static void gui_kbd_begin(Gui * const me, const char *ssid, bool hidden,
 }
 
 /**
- * @brief Tell the keypad what its errand is now: an empty field, and the title,
- *        the words and the cap that go with the stage.
+ * @brief Tell the keypad what its errand is now: the title, the words and the
+ *        cap that go with the stage, and what the field starts with.
  *
- * @param me The AO.
+ * A text that was parked goes on instead (kgui_keyboard_park()).
+ *
+ * @param me   The AO.
+ * @param text What the field starts with; NULL for an empty one.
  */
-static void gui_kbd_apply(Gui const * const me)
+static void gui_kbd_apply(Gui const * const me, const char *text)
 {
     kgui_kbd_spec_t spec;
 
+    spec.text = text;
     if ( (uint8_t)GUI_KBD_NAME == me->kbd_stage )
     {
-        spec.title       = GUI_KBD_HIDDEN;
         spec.placeholder = GUI_KBD_NETWORK_NAME;
         spec.go          = GUI_KBD_NEXT;
         spec.cap         = (uint8_t)KUI_MULTITAP_SSID_MAX;
         spec.secret      = false;
         spec.min         = 1U;
+        spec.empty_ok    = false;
     }
     else
     {
-        spec.title       = me->kbd_ssid;
         spec.placeholder = GUI_KBD_PASSWORD;
         spec.go          = GUI_KBD_JOIN;
         spec.cap         = (uint8_t)KUI_MULTITAP_TEXT_MAX;
         spec.secret      = true;
-        /* WPA2 and WPA3 ask 8 at the least; an open hidden network none. */
-        spec.min         = me->kbd_secured ? GUI_KBD_PASS_MIN : 0U;
+        /* WPA2 and WPA3 ask 8 at the least. A network whose name was typed
+         * may be open: nothing at all is an answer too. */
+        spec.min         = GUI_KBD_PASS_MIN;
+        spec.empty_ok    = !me->kbd_secured;
+        if ( spec.empty_ok )
+        {
+            spec.placeholder = GUI_KBD_PASS_ANY;
+        }
     }
     kgui_keyboard_set(&spec, khal_time_ms());
+}
+
+/**
+ * @brief The keypad's title, with the arrow back: the network, or Other
+ *        network until its name is in.
+ *
+ * @param me The AO, the keypad its card.
+ */
+static void gui_kbd_title(Gui * const me)
+{
+    char title[KGUI_WIFI_CUT_BYTES];
+
+    if ( NULL == me->page_title )
+    {
+        me->page_title = kgui_backbar_make(me->sheet_card, &on_page_title_clicked);
+    }
+    if ( NULL != me->page_title )
+    {
+        lv_obj_set_ignore_layout(me->page_title, true);
+        if ( (uint8_t)GUI_KBD_NAME == me->kbd_stage )
+        {
+            (void)snprintf(title, sizeof(title), "%s", GUI_KBD_HIDDEN);
+        }
+        else
+        {
+            kgui_wifi_name_cut(title, sizeof(title), me->kbd_ssid, GUI_WIFI_TITLE_W, &gui_font_px,
+                               &kui_font_name);
+        }
+        kgui_backbar_set(me->page_title, title);
+    }
 }
 
 /**
@@ -25432,21 +25479,27 @@ static void gui_kbd_fill(Gui * const me)
         }
         if ( NULL != handle )
         {
-            /* Nothing over the field: no handle, no title.
-             * BOT and a drag from the top band still close the card. */
+            /* The arrow and the title stand where the handle would. BOT and a
+             * drag from the top band close the card as they do any other. */
             lv_obj_set_hidden(handle, true);
         }
-        if ( !kgui_keyboard_is_open() )
+        me->kbd_back = false;
+        gui_kbd_title(me);
+
+        bool const stood = kgui_keyboard_is_open();
+
+        if ( !kgui_keyboard_open(me->sheet_card, &gui_kbd_tapped, &gui_kbd_held) )
         {
-            if ( kgui_keyboard_open(me->sheet_card, &gui_kbd_tapped) )
-            {
-                gui_kbd_apply(me);
-            }
-            else
-            {
-                KLOG_E(TAG, "no room in LVGL's pool for the keypad");
-                gui_sheet_close(me);
-            }
+            KLOG_E(TAG, "no room in LVGL's pool for the keypad");
+            gui_sheet_close(me);
+        }
+        else if ( !stood )
+        {
+            gui_kbd_apply(me, NULL);
+        }
+        else
+        {
+            /* It goes on with what it had. */
         }
         if ( kgui_keyboard_is_open() )
         {
@@ -25460,7 +25513,9 @@ static void gui_kbd_fill(Gui * const me)
  *
  * Every road away from the keypad passes through here: the card turning back
  * into the Wi-Fi page (gui_sheet_kind_take()) and the card leaving the glass
- * (the sheet state's exit). The pad's hold on the log ends with it
+ * (the sheet state's exit). A system card that covers it is the one exception
+ * (gui_kbd_park()), and this is then called if the keypad is not to come back
+ * (gui_kbd_unpark()). The pad's hold on the log ends with it
  * (gui_kbd_secret()). The objects stay until the next card is written
  * (gui_sheet_clear()), so a card that slides away is not blank.
  *
@@ -25479,8 +25534,82 @@ static void gui_kbd_forget(Gui * const me)
     }
     kgui_keyboard_wipe();
     gui_kbd_secret(me, false);
+    me->kbd_back    = false;
     me->kbd_stage   = (uint8_t)GUI_KBD_NONE;
     me->kbd_ssid[0] = '\0';
+}
+
+/**
+ * @brief A system card covers the keypad: what was typed waits under it.
+ *
+ * The errand stays as it was; a join that was out ends with nobody to hear it,
+ * so the keypad comes back to its password. The text is kept in
+ * kgui_keyboard.c alone.
+ *
+ * @param me The AO, the keypad its card.
+ */
+static void gui_kbd_park(Gui * const me)
+{
+    lv_obj_t * const handle = lv_obj_find_by_name(me->sheet_card, "handle");
+
+    if ( NULL != handle )
+    {
+        lv_obj_set_hidden(handle, false);   /* the next card has its own */
+    }
+    if ( (uint8_t)GUI_KBD_JOINING == me->kbd_stage )
+    {
+        me->kbd_stage = (uint8_t)GUI_KBD_PASS;
+    }
+    me->kbd_back = false;
+    kgui_keyboard_park();
+}
+
+/**
+ * @brief The keypad under a system card is not coming back: forget its text.
+ *
+ * Nothing when none is waiting, or when it is on its way (gui_sheet_reopen()).
+ *
+ * @param me The AO.
+ */
+static void gui_kbd_unpark(Gui * const me)
+{
+    if ( ((uint8_t)GUI_KBD_NONE != me->kbd_stage) && !me->kbd_back )
+    {
+        gui_kbd_forget(me);
+    }
+}
+
+/**
+ * @brief Whether the keypad a card covered still has something to ask.
+ *
+ * @param me The AO.
+ * @return false when Wi-Fi went off under the card, or the join went through.
+ */
+static bool gui_kbd_returns(Gui const * const me)
+{
+    return ((uint8_t)GUI_KBD_NONE != me->kbd_stage) && me->wifi_on
+           && !(me->wifi_linked && (strcmp(me->wifi_ssid, me->kbd_ssid) == 0));
+}
+
+/**
+ * @brief Go from the password of a network whose name was typed back to that
+ *        name, as it was typed.
+ *
+ * @param me The AO, the keypad its card.
+ * @return true when it did; false when the keypad is at anything else, and
+ *         closes as every card does.
+ */
+static bool gui_kbd_name_again(Gui * const me)
+{
+    bool const back = ((uint8_t)GUI_KBD_PASS == me->kbd_stage) && !me->kbd_secured;
+
+    if ( back )
+    {
+        me->kbd_stage = (uint8_t)GUI_KBD_NAME;
+        gui_kbd_title(me);
+        gui_kbd_apply(me, me->kbd_ssid);
+    }
+    return back;
 }
 
 /**
@@ -25538,37 +25667,29 @@ static void gui_kbd_go(Gui * const me)
             (void)snprintf(me->kbd_ssid, sizeof(me->kbd_ssid), "%s",
                            kgui_keyboard_text());
             me->kbd_stage = (uint8_t)GUI_KBD_PASS;
-            gui_kbd_apply(me);
+            gui_kbd_title(me);
+            gui_kbd_apply(me, NULL);
         }
     }
     else if ( (uint8_t)GUI_KBD_PASS == me->kbd_stage )
     {
-        if ( (0U == len) && me->kbd_secured )
-        {
-            kgui_hint(GUI_KBD_NEED_PASS);
-        }
-        else if ( (GUI_KBD_PASS_MIN > len) && me->kbd_secured )
+        if ( !kgui_typing_enough(len, (uint8_t)GUI_KBD_PASS_MIN, !me->kbd_secured) )
         {
             kgui_hint(GUI_KBD_SHORT_PASS);
-        }
-        else if ( me->scan_out )
-        {
-            /* The radio does one thing at a time and refuses a join while it
-             * looks for networks. */
-            kgui_hint(GUI_KBD_SCANNING);
         }
         else if ( wifi_join_request(me->kbd_ssid, kgui_keyboard_text(), true) )
         {
             KLOG_I(TAG, "joining '%s'", me->kbd_ssid);
             me->kbd_stage   = (uint8_t)GUI_KBD_JOINING;
             me->kbd_join_ms = now;
-            me->kbd_join_dot = 0U;
-            kgui_keyboard_hold("Joining.", now);
+            /* The radio ends the sweep that is out to make the join. */
+            me->scan_own_join = me->scan_out;
+            kgui_keyboard_hold(GUI_KBD_JOINING_WORD, now);
         }
         else
         {
             /* The pool was dry: nothing is out and nothing will answer. */
-            kgui_hint_alert(GUI_KBD_REFUSED);
+            kgui_hint_alert(KGUI_CARD_BUSY);
         }
     }
     else
@@ -25581,16 +25702,25 @@ static void gui_kbd_go(Gui * const me)
  * @brief Press a control of the keypad, from the pad or from a finger, and
  *        answer what it did.
  *
- * A key that types and the yellow pill click; a key the full text refuses is
- * a thud, and a press that changed nothing is silent.
- *
  * @param me  The AO.
  * @param ctl The control.
  */
 static void gui_kbd_act(Gui * const me, kgui_kbd_ctl_t ctl)
 {
-    kgui_kbd_result_t const r = kgui_keyboard_press(ctl, khal_time_ms());
+    gui_kbd_answer(me, kgui_keyboard_press(ctl, khal_time_ms()));
+}
 
+/**
+ * @brief Answer what a press or a hold did.
+ *
+ * A key that types and the yellow pill click; a key the full text refuses is
+ * a thud, and a press that changed nothing is silent.
+ *
+ * @param me The AO.
+ * @param r  What it did.
+ */
+static void gui_kbd_answer(Gui * const me, kgui_kbd_result_t r)
+{
     if ( KGUI_KBD_FULL == r )
     {
         (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
@@ -25617,6 +25747,38 @@ static void gui_kbd_act(Gui * const me, kgui_kbd_ctl_t ctl)
     else
     {
         /* Nothing changed: no buzz. */
+    }
+}
+
+/**
+ * @brief Hold a key of the keypad, with the pad's button or with a finger
+ *        (kgui_keyboard_long()).
+ *
+ * @param me  The AO.
+ * @param ctl The control that is held.
+ */
+static void gui_kbd_long(Gui * const me, kgui_kbd_ctl_t ctl)
+{
+    if ( (uint8_t)GUI_KBD_NONE != me->kbd_stage )
+    {
+        gui_kbd_answer(me, kgui_keyboard_long(ctl, khal_time_ms()));
+    }
+}
+
+/**
+ * @brief A finger rests on a key: the hold focuses it and does its own.
+ *
+ * Called from LVGL's long press of the key, which does not come once the
+ * finger has left it.
+ *
+ * @param ctl The key that is held.
+ */
+static void gui_kbd_held(kgui_kbd_ctl_t ctl)
+{
+    if ( GUI_SHEET_KEYPAD == l_gui.sheet )
+    {
+        kgui_keyboard_focus(ctl);
+        gui_kbd_long(&l_gui, ctl);
     }
 }
 
@@ -25694,30 +25856,17 @@ static void gui_kbd_tick(Gui * const me)
     uint32_t const now = khal_time_ms();
 
     kgui_keyboard_tick(now);
-    if ( (uint8_t)GUI_KBD_JOINING == me->kbd_stage )
-    {
-        /* It is trying: the dots walk while the answer is awaited. */
-        static const char *const WALK[] = { "Joining.", "Joining..", "Joining..." };
-        uint32_t const at = ((now - me->kbd_join_ms) / GUI_KBD_JOIN_DOT_MS)
-                            % (uint32_t)(sizeof(WALK) / sizeof(WALK[0]));
-
-        if ( (uint32_t)me->kbd_join_dot != at )
-        {
-            me->kbd_join_dot = (uint8_t)at;
-            kgui_keyboard_hold(WALK[at], now);
-        }
-    }
     if ( ((uint8_t)GUI_KBD_JOINING == me->kbd_stage)
         && ((now - me->kbd_join_ms) >= GUI_KBD_JOIN_GUARD_MS) )
     {
         KLOG_I(TAG, "join of '%s': no answer", me->kbd_ssid);
-        gui_kbd_failed(me, GUI_KBD_REFUSED);
+        gui_kbd_failed(me, GUI_KBD_REFUSED, false);
     }
 }
 
 /**
- * @brief The join worked: the text is forgotten, the outcome is said and the
- *        card goes back to the list.
+ * @brief The join worked: the text is forgotten and the card goes back to the
+ *        list, where the network says it is the one in use.
  *
  * @param me The AO.
  */
@@ -25725,7 +25874,6 @@ static void gui_kbd_joined(Gui * const me)
 {
     KLOG_I(TAG, "joined '%s'", me->kbd_ssid);
     gui_kbd_forget(me);
-    kgui_hint(GUI_KBD_JOINED);
     gui_sheet_close(me);
 }
 
@@ -25734,11 +25882,17 @@ static void gui_kbd_joined(Gui * const me)
  *
  * @param me    The AO.
  * @param words The outcome, as the hint line says it.
+ * @param lost  No network answers to the name: one that was typed is what
+ *              there is to correct, so the keypad goes back to it.
  */
-static void gui_kbd_failed(Gui * const me, const char *words)
+static void gui_kbd_failed(Gui * const me, const char *words, bool lost)
 {
     me->kbd_stage = (uint8_t)GUI_KBD_PASS;
     kgui_keyboard_hold(NULL, khal_time_ms());
+    if ( lost )
+    {
+        (void)gui_kbd_name_again(me);
+    }
     kgui_hint_alert(words);
 }
 
@@ -25779,12 +25933,13 @@ static void gui_kbd_wifi_state(Gui * const me, WifiStateEvt const * const w)
                 case KGUI_JOIN_TURNED: {
                     KLOG_I(TAG, "join of '%s': the network turned us away (%u)",
                            me->kbd_ssid, (unsigned)w->fail);
-                    gui_kbd_failed(me, kgui_wifi_fail_words(w->fail, me->kbd_rssi));
+                    gui_kbd_failed(me, kgui_wifi_fail_words(w->fail, me->kbd_rssi),
+                                   (uint8_t)KDRV_WIFI_FAIL_NOT_FOUND == w->fail);
                     break;
                 }
                 case KGUI_JOIN_NOTHING: {
                     KLOG_I(TAG, "join of '%s': nothing came of it", me->kbd_ssid);
-                    gui_kbd_failed(me, GUI_KBD_REFUSED);
+                    gui_kbd_failed(me, GUI_KBD_REFUSED, false);
                     break;
                 }
                 default: {
@@ -25792,6 +25947,12 @@ static void gui_kbd_wifi_state(Gui * const me, WifiStateEvt const * const w)
                     break;
                 }
             }
+        }
+        else if ( !gui_kbd_returns(me) )
+        {
+            /* A join that was out when a system card covered the keypad went
+             * through. */
+            gui_kbd_joined(me);
         }
         else
         {
@@ -29991,10 +30152,30 @@ static void gui_sheet_kind_take(Gui * const me, GuiSheet kind)
 {
 #if CONFIG_KODEOS_WIFI
     /* The card turns into anything but the keypad: what was typed goes with
-     * it. */
+     * it, unless a system card covers it for a moment. A write is not one
+     * that gives the page back. */
     if ( (GUI_SHEET_KEYPAD == me->sheet) && (GUI_SHEET_KEYPAD != kind) )
     {
-        gui_kbd_forget(me);
+        if ( gui_sheet_is_system(kind) && (GUI_SHEET_OPENING != kind) && (GUI_SHEET_FAILURE != kind) )
+        {
+            gui_kbd_park(me);
+        }
+        else
+        {
+            gui_kbd_forget(me);
+        }
+    }
+    else if ( (GUI_SHEET_OPENING == kind) || (GUI_SHEET_FAILURE == kind)
+             || (!gui_sheet_is_system(me->sheet) && (GUI_SHEET_KEYPAD != kind)
+                 && (GUI_SHEET_WIFI != kind) && (GUI_SHEET_MORE != kind)) )
+    {
+        /* Anything but the pages a keypad comes back through ends its wait. */
+        me->kbd_back = false;
+        gui_kbd_unpark(me);
+    }
+    else
+    {
+        /* The keypad's text waits under this card, or there is none. */
     }
     /* The Wi-Fi page turns into another card: how a row's join ends is said
      * on that page and nowhere else, and so is a leave on its way. */
@@ -30023,7 +30204,7 @@ static void gui_sheet_kind_take(Gui * const me, GuiSheet kind)
     {
         /* A system card arriving over a page notes it, to close onto it. */
         me->sheet_under = GUI_SHEET_NONE;
-        if ( gui_sheet_is_page(me->sheet) )
+        if ( gui_sheet_is_page(me->sheet) || (GUI_SHEET_KEYPAD == me->sheet) )
         {
             me->sheet_under = me->sheet;
         }
@@ -37636,6 +37817,7 @@ void Gui_ctor(void)
     me->row_join_ssid[0] = '\0';
     me->row_fail_ssid[0] = '\0';
     me->net_left        = false;
+    me->kbd_back        = false;
     me->forget_out      = false;
     me->leave           = (uint8_t)GUI_LEAVE_NONE;
 #endif
@@ -38819,17 +39001,6 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
              * speak for an app. The face's red arc is timed from the
              * press (gui_bot_track()), not from this event: the hold leaves
              * it running. */
-            {
-                ButtonHoldEvt const * const hk = Q_EVT_CAST(ButtonHoldEvt);
-
-                if ( ((uint8_t)KDRV_BTN_TOP == hk->id) && kgui_keyboard_is_open()
-                    && (kgui_keyboard_focused() == KGUI_KBD_CTL_DELETE) )
-                {
-                    /* Delete held with the pad: the field empties, as a
-                     * finger's long press does (the apocrifa's). */
-                    kgui_keyboard_clear();
-                }
-            }
             gui_press_disarm(me);
             status = Q_HANDLED();
             break;
@@ -42281,6 +42452,14 @@ static void gui_sheet_reopen(Gui * const me)
         /* The board stepped off that network under the card. */
         under = GUI_SHEET_WIFI;
     }
+    if ( GUI_SHEET_KEYPAD == under )
+    {
+        me->kbd_back = gui_kbd_returns(me);
+        if ( !me->kbd_back )
+        {
+            under = GUI_SHEET_WIFI;
+        }
+    }
 #endif
     KLOG_I(TAG, "sheet closed: %s (back to %s)",
            gui_sheet_kind_name(me->sheet), gui_sheet_kind_name(under));
@@ -42395,7 +42574,8 @@ static QState gui_sheet_leave(Gui * const me, QStateHandler home)
         /* Up to the superstate: the screen underneath is already
          * there, and going up does not re-enter it. A system card that
          * covered a settings page asks for it as it goes. */
-        if ( gui_sheet_is_system(me->sheet) && gui_sheet_is_page(me->sheet_under)
+        if ( gui_sheet_is_system(me->sheet)
+            && (gui_sheet_is_page(me->sheet_under) || (GUI_SHEET_KEYPAD == me->sheet_under))
             && (Q_STATE_CAST(&Gui_settings) == home) )
         {
             gui_sheet_reopen(me);
@@ -42696,10 +42876,11 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             /* The card is leaving the glass: what a keypad was typing goes
              * before it does, and the keypad's objects go with the next card
              * (gui_sheet_clear()), so the card slides away whole. */
-            if ( GUI_SHEET_KEYPAD == me->sheet )
+            if ( !gui_sheet_is_system(me->sheet) )
             {
-                gui_kbd_forget(me);
+                me->kbd_back = false;
             }
+            gui_kbd_unpark(me);
             /* And the join a row of the Wi-Fi page asked for has nowhere
              * left to say how it ended, nor a leave on its way. */
             me->row_join_ssid[0] = '\0';
@@ -42723,6 +42904,15 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             break;
         }
         case GUI_SHEET_CLOSE_SIG: {
+#if CONFIG_KODEOS_WIFI
+            if ( (GUI_SHEET_KEYPAD == me->sheet) && gui_kbd_name_again(me) )
+            {
+                /* One step back, on the same card. */
+                gui_sheet_rise(me);
+                status = Q_HANDLED();
+                break;
+            }
+#endif
             status = gui_sheet_leave(me, home);
             break;
         }
@@ -42974,6 +43164,10 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
             if ( !me->sheet_locked && (GUI_SHEET_WIFI == me->sheet) )
             {
                 gui_wifi_forget(me, me->sheet_sel);
+            }
+            if ( GUI_SHEET_KEYPAD == me->sheet )
+            {
+                gui_kbd_long(me, kgui_keyboard_focused());
             }
 #endif
             status = Q_HANDLED();
