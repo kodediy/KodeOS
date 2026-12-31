@@ -150,7 +150,7 @@ enum {
     GUI_SHEET_OPEN_SIG,         /**< A sheet was asked for: by a control, a
                                  *   launcher row, a write, a pairing, or a
                                  *   row that opens a list in its own page's
-                                 *   place (Screen's Auto-lock). Carries
+                                 *   place (Time's zones). Carries
                                  *   the kind in a
                                  *   SheetOpenEvt rather than being written
                                  *   into the AO by the caller: which sheet
@@ -256,8 +256,7 @@ enum {
  * @brief Which sheet is on the glass.
  *
  * One per settings page that has something to say, and NONE for the ordinary
- * case; then the list of choices a page opens from a row of its own -
- * Screen's auto-lock times; then the kinds
+ * case; then the page of choices a row opens; then the kinds
  * that belong to no page at all - a row of the launcher, a write in flight,
  * a write that failed, the ending, a peer asking to pair, an app that
  * stopped, a battery that is critical, a newer kodeOS. The first seven
@@ -272,7 +271,6 @@ typedef enum {
     GUI_SHEET_NONE = 0,
     GUI_SHEET_WIFI,
     GUI_SHEET_BLE,
-    GUI_SHEET_SCREEN,
     GUI_SHEET_BAT,
     GUI_SHEET_ABOUT,
     GUI_SHEET_MORE,
@@ -280,7 +278,6 @@ typedef enum {
     GUI_SHEET_PINS,       /* the header's 3.3 V and 5 V */
     GUI_SHEET_TIME,
     GUI_SHEET_CLOCK,      /* the time and the date, set by hand */
-    GUI_SHEET_AUTOLOCK,
     GUI_SHEET_CHOICE,     /* one value of a setting, among all it can have */
     GUI_SHEET_DETAILS,
     GUI_SHEET_OPENING,
@@ -288,7 +285,6 @@ typedef enum {
     GUI_SHEET_POWEROFF,   /* "Turn off?" */
     GUI_SHEET_PAIRING,
     GUI_SHEET_TEST,
-    GUI_SHEET_KODY,
     GUI_SHEET_KEYPAD,
     GUI_SHEET_STOPPED,
     GUI_SHEET_BATTERY,
@@ -315,9 +311,9 @@ typedef enum {
 static const char *gui_sheet_kind_name(GuiSheet kind)
 {
     static const char *const NAMES[] = {
-        "none", "wifi", "ble", "screen", "bat", "about", "more", "sleep",
-        "pins", "time", "clock", "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
-        "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
+        "none", "wifi", "ble", "bat", "about", "more", "sleep",
+        "pins", "time", "clock", "choice", "details", "opening", "failure", "poweroff", "pairing",
+        "selftest", "keypad", "stopped", "battery", "remove", "removing",
         "reset", "resetting", "update", "forget", "fault"
     };
     _Static_assert((sizeof(NAMES) / sizeof(NAMES[0])) == ((size_t)GUI_SHEET_FAULT + 1U),
@@ -426,7 +422,6 @@ static bool gui_sheet_is_page(GuiSheet kind)
     {
         case GUI_SHEET_WIFI:
         case GUI_SHEET_BLE:
-        case GUI_SHEET_SCREEN:
         case GUI_SHEET_BAT:
         case GUI_SHEET_ABOUT:
         case GUI_SHEET_MORE:
@@ -434,10 +429,8 @@ static bool gui_sheet_is_page(GuiSheet kind)
         case GUI_SHEET_PINS:
         case GUI_SHEET_TIME:
         case GUI_SHEET_CLOCK:
-        case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
-        case GUI_SHEET_TEST:
-        case GUI_SHEET_KODY: {
+        case GUI_SHEET_TEST: {
             page = true;
             break;
         }
@@ -963,7 +956,7 @@ _Static_assert(GUI_ZONE_MAX == KODE_CONFIG_VALUE_MAX,
 
 /**
  * @brief One auto-lock time of the list: how long it is, what its row and
- *        the Screen sheet's Auto-lock row call it, and what the door it
+ *        the Sleep page's Sleep after row call it, and what the door it
  *        leads to says in the log.
  */
 typedef struct {
@@ -1134,7 +1127,7 @@ _Static_assert(sizeof(GuiAssetsCmdEvt) <= sizeof(ConsoleLineEvt),
 /** @brief The auto-lock time of a board with nothing stored, in seconds: two
  *         minutes. How long the launcher or the settings screen waits with
  *         no button and no finger before the face comes back is the owner's
- *         to choose on the Screen sheet (s_locks), and is counted only while
+ *         to choose on the Sleep page (s_locks), and is counted only while
  *         nothing else is under way - see gui_idle_check(). */
 #define GUI_LOCK_DEFAULT_S  60U    /* a minute without input locks (reasonable times) */
 
@@ -1455,8 +1448,6 @@ typedef enum {
  * at once, because a tag that is only unique per kind is a tag that reads
  * wrong in a log line.
  */
-#define GUI_TAG_BRIGHT_VALUE   1U   /* the brightness level                 */
-#define GUI_TAG_SCREEN_LOCK    2U   /* the auto-lock time, opens its list   */
 #define GUI_TAG_SCREEN_REST    3U   /* Sleep after: the time to Rest, opens its list */
 #define GUI_TAG_SCREEN_SCENE   4U   /* Kody's scene, opens its list         */
 #define GUI_TAG_SCREEN_OFF     5U   /* Turn off after: the time asleep, opens its list */
@@ -1493,18 +1484,15 @@ typedef enum {
 #define GUI_TAG_ABOUT_UPDATE  63U   /* update kodeOS: the card or the service */
 #define GUI_TAG_ABOUT_RESET   64U   /* ask for the factory reset            */
 #define GUI_TAG_ABOUT_TECH    65U   /* show or hide the technical rows      */
-#define GUI_TAG_KODY_UPDATE   66U   /* fetch Kody's official pack           */
 #define GUI_TAG_MORE          70U   /* +GuiMore: the row of More that opens a page */
-#define GUI_TAG_MORE_SCREEN   70U   /* More's Screen row                    */
-#define GUI_TAG_MORE_BAT      71U   /* More's Battery row                   */
-#define GUI_TAG_MORE_KODY     72U   /* More's Kody row                      */
-#define GUI_TAG_MORE_TEST     73U   /* More's Self-test row                 */
-#define GUI_TAG_MORE_ABOUT    74U   /* More's About row                     */
-#define GUI_TAG_MORE_WIFI     75U   /* More's Wi-Fi row                     */
-#define GUI_TAG_MORE_BLE      76U   /* More's Bluetooth row                 */
-#define GUI_TAG_MORE_TIME     77U   /* More's Time row                      */
-#define GUI_TAG_MORE_SLEEP    78U   /* More's Sleep row                     */
-#define GUI_TAG_MORE_PINS     79U   /* More's Pins row                      */
+#define GUI_TAG_MORE_BAT      70U   /* More's Battery row                   */
+#define GUI_TAG_MORE_TEST     71U   /* More's Self-test row                 */
+#define GUI_TAG_MORE_ABOUT    72U   /* More's About row                     */
+#define GUI_TAG_MORE_WIFI     73U   /* More's Wi-Fi row                     */
+#define GUI_TAG_MORE_BLE      74U   /* More's Bluetooth row                 */
+#define GUI_TAG_MORE_TIME     75U   /* More's Time row                      */
+#define GUI_TAG_MORE_SLEEP    76U   /* More's Sleep row                     */
+#define GUI_TAG_MORE_PINS     77U   /* More's Pins row                      */
 #define GUI_TAG_TIME_ZONE     90U   /* Time: the zone, opens its list       */
 #define GUI_ZONE_OPEN_AT      10U   /* where the zones open with none chosen: Madrid's row */
 #define GUI_TAG_TIME_SET      91U   /* Time: the time and the date, open their page */
@@ -1516,7 +1504,6 @@ typedef enum {
 #define GUI_MORE_VALUE_MAX    48U   /* the words under a row of More        */
 #define GUI_TAG_WIFI_SAVED   100U   /* +i into saved_ssid[]                 */
 #define GUI_TAG_WIFI_SCAN    200U   /* +i into scan_ssid[]                  */
-#define GUI_TAG_LOCK         400U   /* +i into s_locks[]                    */
 #define GUI_TAG_TEST_START   500U   /* Self-test: run it                    */
 #define GUI_TAG_TEST_ROW     600U   /* +AUTOTEST_ID_*: run that row again   */
 #define GUI_TAG_CHOICE      1000U   /* +the item a row of the page of choices shows */
@@ -1536,9 +1523,7 @@ _Static_assert(KGUI_SELFTEST_ROW_MAX <= GUI_MORE_VALUE_MAX,
  * Each opens one page over More: today's content in the rail's dress.
  */
 typedef enum {
-    GUI_MORE_SCREEN = 0,
-    GUI_MORE_BAT,
-    GUI_MORE_KODY,
+    GUI_MORE_BAT = 0,
     GUI_MORE_TEST,
     GUI_MORE_ABOUT,
     GUI_MORE_WIFI,
@@ -1549,9 +1534,7 @@ typedef enum {
     GUI_MORE_COUNT
 } GuiMore;
 
-_Static_assert(((unsigned)GUI_TAG_MORE_SCREEN == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_SCREEN))
-               && ((unsigned)GUI_TAG_MORE_BAT == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_BAT))
-               && ((unsigned)GUI_TAG_MORE_KODY == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_KODY))
+_Static_assert(((unsigned)GUI_TAG_MORE_BAT == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_BAT))
                && ((unsigned)GUI_TAG_MORE_TEST == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_TEST))
                && ((unsigned)GUI_TAG_MORE_ABOUT == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_ABOUT))
                && ((unsigned)GUI_TAG_MORE_WIFI == ((unsigned)GUI_TAG_MORE + (unsigned)GUI_MORE_WIFI))
@@ -1575,8 +1558,8 @@ typedef struct {
 
 /**
  * @brief The pages that open over another page and the page each goes back
- *        to: More's pages (Wi-Fi, Bluetooth, Battery, Time, Sleep, Pins, Kody,
- *        Self-test, About), Screen's auto-lock times, and the Wi-Fi
+ *        to: More's pages (Wi-Fi, Bluetooth, Battery, Time, Sleep, Pins,
+ *        Self-test, About), Time's page to set the clock, and the Wi-Fi
  *        page's keypad, which is no list and goes back the same way (to
  *        the row that opened it: me->kbd_door, not the door written here).
  *
@@ -1600,20 +1583,16 @@ static const GuiListPage s_list_pages[] = {
       "Settings" },
     { GUI_SHEET_BLE,      GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_BLE,
       "Settings" },
-    { GUI_SHEET_KODY,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_KODY,
-      "Settings" },
     { GUI_SHEET_TEST,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_TEST,
       "Settings" },
     { GUI_SHEET_ABOUT,    GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_ABOUT,
-      "Settings" },
-    { GUI_SHEET_AUTOLOCK, GUI_SHEET_MORE,   (uint16_t)GUI_TAG_SCREEN_LOCK,
       "Settings" },
     { GUI_SHEET_KEYPAD,   GUI_SHEET_WIFI,   (uint16_t)GUI_TAG_WIFI_HIDDEN,
       "Wi-Fi" },
 };
 
 /**
- * @brief What one press of left or right is worth on a value row.
+ * @brief What one press of left or right is worth on a level.
  *
  * Five percent: twenty steps end to end, which is a pad held down for about
  * two seconds and a single press that is visibly a change rather than a
@@ -1622,7 +1601,7 @@ static const GuiListPage s_list_pages[] = {
 #define GUI_LEVEL_STEP     5U
 
 /**
- * @brief How often a finger dragging a value row is allowed to move the level.
+ * @brief How often a finger dragging a level is allowed to move the level.
  *
  * Fifty milliseconds. A drag is sampled every touch report and the panel's
  * owner is on the far side of a level change, so applying every sample would
@@ -1715,7 +1694,7 @@ static const GuiListPage s_list_pages[] = {
 
 /* What bat_state carries, and what gui_bat_grade() turns into a colour: a
  * GRADE, not a percentage. The battery sheet's bar is how much is left, a
- * level like the Screen's; this is what that much means, and the battery
+ * level like the brightness; this is what that much means, and the battery
  * page's header glyph tells it by its colour alone. */
 #define GUI_SET_BAT_OK    0
 #define GUI_SET_BAT_LOW   1
@@ -2595,7 +2574,7 @@ typedef struct {
                                       *   from kgui/lock at boot
                                       *   (gui_lock_load()) and changed by a
                                       *   pick from its list
-                                      *   (gui_lock_pick()).                 */
+                                      *   (s_rest_choice).                   */
     uint32_t sleep_s;               /**< `kody_sleep`: seconds on the awake
                                       *   face with no input before it rests,
                                       *   0 for never, GUI_SLEEP_LOCK to
@@ -2686,7 +2665,7 @@ typedef struct {
                                       *   read: the face's wait for it is
                                       *   counted from here.                 */
     bool         face_chosen;       /**< face_scene_on is a choice - the
-                                      *   Screen card's row or the console
+                                      *   row of Kody's scene or the console
                                       *   made it, and kgui/scene keeps it -
                                       *   so the hour leaves it alone. false
                                       *   while none is chosen and the hour
@@ -2942,10 +2921,10 @@ typedef struct {
     uint8_t   choice_sel;    /**< The item the cursor is on. */
     bool      choice_valued; /**< Its rows have a second line. */
     uint32_t  sheet_reads;   /**< The rows that are only read, a bit each: the cursor steps over them. */
-    uint32_t  sheet_value_ms; /**< When a finger dragging a value row last
+    uint32_t  sheet_value_ms; /**< When a finger dragging a level last
                                *   moved the level, khal_time_ms(). The
                                *   throttle GUI_LEVEL_DRAG_MS measures, and
-                               *   meaningless while no value row is under a
+                               *   meaningless while no level is under a
                                *   finger.                                  */
     bool      sheet_value_dirty; /**< A level is on the glass that its store
                                *   has not been told about: a finger is
@@ -3048,7 +3027,7 @@ typedef struct {
                                *   the screen can put it back at full
                                *   opacity rather than leaving it half-lit. */
     uint8_t  bright;         /**< What the panel is driven at, in percent:
-                               *   the Screen sheet's bar. Only
+                               *   the control centre's level. Only
                                *   DisplayStateEvt knows it.                */
     uint8_t  vol;            /**< The speaker's level, in percent: the control
                                *   centre's volume bar. Only AO_Audio knows
@@ -3528,9 +3507,6 @@ static void gui_level_grow_cut(Gui * const me);
 static void gui_level_grow_tick(Gui * const me, uint32_t now);
 static void gui_level_title_place(Gui * const me, int32_t box_y);
 static void gui_page_title_show(Gui * const me);
-static void gui_screen_row(Gui * const me, uint16_t tag, const char *name,
-                           const char *sub, bool on, bool is_switch,
-                           const void *glyph);
 static void gui_time_act(Gui * const me, uint16_t tag, int8_t step);
 static void gui_more_act(Gui * const me, uint16_t tag);
 static void gui_sheet_header(Gui * const me, const void *glyph, lv_color_t col,
@@ -3541,7 +3517,6 @@ static void gui_sheet_header_text(Gui * const me, const char *title,
                                   const char *sub);
 static void gui_sheet_header_mono(Gui * const me, const char *text,
                                   lv_color_t ink);
-static void gui_sheet_header_tint(Gui const * const me, lv_color_t ink);
 static lv_obj_t *gui_sheet_row(Gui * const me, const char *name,
                                const char *sub, lv_color_t col,
                                const void *glyph, const char *mono);
@@ -3555,8 +3530,6 @@ static lv_obj_t *gui_sheet_bar(Gui * const me, uint8_t pct, lv_color_t fill);
 static bool gui_sheet_mark(Gui * const me, uint8_t want);
 static void gui_sheet_select(Gui * const me, uint8_t want);
 static void gui_sheet_ring_at(Gui * const me, uint8_t slot);
-static void gui_sheet_refresh_value(Gui const * const me, uint8_t idx,
-                                    uint8_t pct, lv_color_t col);
 static void gui_sheet_row_sub(Gui const * const me, uint8_t idx, const char *text);
 static uint8_t gui_sheet_find(Gui const * const me, uint16_t tag);
 static void gui_sheet_fill(Gui * const me);
@@ -3564,7 +3537,6 @@ static void gui_sheet_fill_again(Gui * const me);
 static void gui_sheet_fill_again_as(Gui * const me, GuiSheet kind);
 static void gui_sheet_kind_take(Gui * const me, GuiSheet kind);
 static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step);
-static void gui_sheet_level_step(Gui * const me, uint8_t idx, int8_t step);
 
 static void gui_sheet_level_keep(Gui * const me);
 static void gui_sheet_tick(Gui * const me);
@@ -3698,7 +3670,6 @@ static bool gui_sheet_open_taken(Gui * const me, QEvt const * const e,
                                  bool over_face);
 static const GuiListPage *gui_sheet_list_page(Gui const * const me,
                                               GuiSheet kind);
-static uint8_t gui_sheet_first_row(Gui const * const me);
 static void gui_sheet_close(Gui * const me);
 static void gui_sheet_refill(Gui * const me);
 static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed);
@@ -3774,7 +3745,6 @@ static bool gui_launcher_landed(void);
 static void on_empty_kody_clicked(lv_event_t *e);
 static void gui_face_navigate(Gui * const me, kdrv_button_t b, bool pressed);
 static void gui_side_lift(Gui * const me, int32_t x, int32_t y);
-static bool gui_gesture_on_value_row(Gui const * const me, int32_t x, int32_t y);
 /** @brief What a switch of a radio was last pressed to: the circle says it at once. */
 enum {
     GUI_WISH_NONE = 0,   /**< The circle says what the radio says. */
@@ -3817,12 +3787,6 @@ static void gui_assets_notify(kgui_assets_ev_t ev, uint16_t arg);
 static void gui_assets_resolved(Gui * const me);
 static void gui_assets_cmd(Gui const * const me, GuiAssetsCmdEvt const * const e);
 static kode_status_t gui_assets_cmd_run(Gui const * const me, GuiAssetsCmdEvt const * const e);
-static void gui_assets_label(char *out, size_t cap);
-static const char *gui_assets_source_word(void);
-static bool gui_kody_can_update(Gui const * const me);
-static void gui_kody_fill(Gui * const me);
-static void gui_kody_update(Gui * const me);
-static const char *gui_kody_note(Gui const * const me);
 static void gui_face_kody_hide(Gui * const me);
 static void gui_face_kody_wake(Gui * const me);
 static bool gui_rest_ok(Gui const * const me);
@@ -3910,8 +3874,6 @@ static void gui_lock_config(Gui * const me, KodeConfigReqEvt const * const r);
 static void gui_config(Gui * const me, KodeConfigReqEvt const * const r);
 static uint32_t gui_face_rest_s(Gui const * const me);
 static int gui_hour_shown(Gui const * const me, int hour);
-static void gui_lock_fill(Gui * const me);
-static void gui_lock_pick(Gui * const me, uint16_t tag);
 static void gui_entries_reset(Gui * const me);
 static void gui_request_list(Gui * const me);
 static void gui_request_installed(Gui * const me);
@@ -9386,36 +9348,6 @@ static bool gui_in_guided_test(void)
 }
 
 /**
- * @brief Whether a press on a settings page landed on the page's level.
- *
- * The brightness bar is dragged along its own track (gui_sheet_value_row()):
- * a swipe that begins on it is the level's, never the page's way back.
- *
- * @param me The AO.
- * @param x  Column where the finger landed.
- * @param y  Row where the finger landed.
- * @return true on a value row.
- */
-static bool gui_gesture_on_value_row(Gui const * const me, int32_t x, int32_t y)
-{
-    bool on = false;
-
-    for ( uint8_t i = 0U; (i < me->sheet_n) && !on; ++i )
-    {
-        lv_area_t a;
-
-        if ( ((uint16_t)GUI_TAG_BRIGHT_VALUE != me->sheet_tag[i])
-            || (NULL == me->sheet_rows[i]) )
-        {
-            continue;
-        }
-        lv_obj_get_coords(me->sheet_rows[i], &a);
-        on = (x >= a.x1) && (x <= a.x2) && (y >= a.y1) && (y <= a.y2);
-    }
-    return on;
-}
-
-/**
  * @brief What a press that lands here may become: the one place that says.
  *
  * Read on the press edge, from the screen on the glass, the card over it and
@@ -9510,13 +9442,9 @@ static GuiTouchZone gui_gesture_zone(Gui * const me, int32_t x, int32_t y)
         else if ( gui_sheet_is_page(me->sheet) )
         {
             /* A settings page goes back one level to the right, as kshell's
-             * do: its body scrolls under LVGL, and the level (a value row)
-             * is dragged along its own track, so no drag is born on it. */
-            if ( !gui_gesture_on_value_row(me, x, y) )
-            {
-                zone.allowed = (uint8_t)KUI_GESTURE_DIR_RIGHT;
-                zone.horz    = GUI_KIND_BACK;
-            }
+             * do: its body scrolls under LVGL. */
+            zone.allowed = (uint8_t)KUI_GESTURE_DIR_RIGHT;
+            zone.horz    = GUI_KIND_BACK;
         }
         else if ( gui_in_card_header(me, x, y) )
         {
@@ -16342,19 +16270,16 @@ static bool gui_test_sheet_given_back(GuiSheet kind)
     switch ( kind )
     {
         case GUI_SHEET_MORE:
-        case GUI_SHEET_SCREEN:
         case GUI_SHEET_BAT:
         case GUI_SHEET_ABOUT:
         case GUI_SHEET_SLEEP:
         case GUI_SHEET_PINS:
         case GUI_SHEET_TIME:
         case GUI_SHEET_CLOCK:
-        case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
         case GUI_SHEET_WIFI:
         case GUI_SHEET_BLE:
-        case GUI_SHEET_TEST:
-        case GUI_SHEET_KODY: {
+        case GUI_SHEET_TEST: {
             back = true;
             break;
         }
@@ -19949,9 +19874,7 @@ static GuiSetLook gui_set_look(uint8_t which)
 static GuiSetLook gui_more_look(uint8_t which)
 {
     static const void *const GLYPHS[GUI_MORE_COUNT] = {
-        [GUI_MORE_SCREEN] = &kui_glyph_sun,
         [GUI_MORE_BAT]    = &kui_glyph_battery,
-        [GUI_MORE_KODY]   = &kui_glyph_scene_30,
         [GUI_MORE_TEST]   = &kui_glyph_check_30,
         [GUI_MORE_ABOUT]  = &kui_glyph_info_30,
         [GUI_MORE_WIFI]   = &kui_glyph_wifi_30,
@@ -19961,9 +19884,7 @@ static GuiSetLook gui_more_look(uint8_t which)
         [GUI_MORE_PINS]   = &kui_glyph_chip_30,
     };
     static const char *const TITLES[GUI_MORE_COUNT] = {
-        [GUI_MORE_SCREEN] = "Screen",
         [GUI_MORE_BAT]    = "Battery",
-        [GUI_MORE_KODY]   = "Kody",
         [GUI_MORE_TEST]   = "Self-test",
         [GUI_MORE_ABOUT]  = "About",
         [GUI_MORE_WIFI]   = "Wi-Fi",
@@ -19980,10 +19901,6 @@ static GuiSetLook gui_more_look(uint8_t which)
         idx = which;
     }
     look.col = KUI_COLOR_TEXT;
-    if ( (uint8_t)GUI_MORE_SCREEN == idx )
-    {
-        look.col = KUI_COLOR_LEVEL;
-    }
     look.glyph = GLYPHS[idx];
     look.title = TITLES[idx];
     return look;
@@ -21131,31 +21048,6 @@ static void gui_sheet_header_glyph(Gui const * const me, const void *glyph,
         lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_image_recolor(img, gui_ink_on(col), LV_PART_MAIN);
         lv_obj_set_hidden(img, false);
-    }
-}
-
-/**
- * @brief Draw the header's glyph in a colour of its own: the icon that
- *        states a state.
- *
- * Said after gui_sheet_header_glyph(), which inks the glyph against its disc;
- * the disc is Soft Black wherever this is used, which is where the brand's
- * state colours are made to be read.
- *
- * @param me  The AO.
- * @param ink What the glyph is drawn in.
- */
-static void gui_sheet_header_tint(Gui const * const me, lv_color_t ink)
-{
-    if ( (NULL == me->sheet_root) || gui_sheet_is_page(me->sheet) )
-    {
-        return;
-    }
-    lv_obj_t * const img = lv_obj_find_by_name(me->sheet_card, "hdr_img");
-
-    if ( NULL != img )
-    {
-        lv_obj_set_style_image_recolor(img, ink, LV_PART_MAIN);
     }
 }
 
@@ -22457,12 +22349,11 @@ static void gui_sheet_caption(Gui * const me, const char *text)
  * @brief Append a bar: a row that is nothing but its fill and the reading
  *        on it.
  *
- * EVERY BAR ON A SHEET IS BUILT HERE - the Screen sheet's brightness and the
- * Battery charge - so the two cannot drift apart. No slot: the card's header already wears the glyph or the face the
+ * THE BATTERY'S CHARGE. No slot: the card's header already wears the glyph or the face the
  * bar is about, and a slot with nothing in it is a black disc on the track.
  * The reading is centred on the capsule rather than left where a slot's text
  * would start, because with no slot there is nothing for it to line up
- * with. gui_sheet_refresh_value() moves both halves afterwards.
+ * with.
  *
  * The track is the pill's Light Grey and the reading is Soft Black, which
  * reads on the track and on every fill a bar is given.
@@ -22756,10 +22647,10 @@ static void gui_sheet_select(Gui * const me, uint8_t want)
  *        page held to its ends.
  *
  * Where a sheet that has just opened shows its ring. Row 0 is the top
- * already on every sheet but the list of choices, and nothing moves.
- * The list opens on the choice that is on (gui_sheet_first_row()) and puts it
+ * already on every sheet but the page of choices, and nothing moves.
+ * That one opens on the choice that is on (gui_choice_open()) and puts it
  * in the slot the row that opened it stood in on its page, under the finger
- * that tapped that row - the second slot, Screen's Auto-lock - so a second
+ * that tapped that row - the second slot, Time's zones - so a second
  * tap there picks the choice that is already on and changes nothing. The
  * least scroll gui_sheet_select() asks
  * for would leave that choice at the foot of the page, and another one
@@ -22833,41 +22724,9 @@ static void gui_sheet_ring_at(Gui * const me, uint8_t slot)
 }
 
 /**
- * @brief Move a level row: its fill and the percentage it reads.
- *
- * WHAT a row is about does not change while the sheet is up; what it is
- * WORTH does, on every step of the pad. Rebuilding the sheet for that would
- * throw the ring and the scroll away to change three characters, which is
- * felt immediately on a row somebody is holding a button against.
- *
- * @param me  The AO.
- * @param idx The row; out of range does nothing.
- * @param pct The new level, 0..100 - and the row's name reads it back.
- * @param col What the fill is made of.
- */
-static void gui_sheet_refresh_value(Gui const * const me, uint8_t idx,
-                                    uint8_t pct, lv_color_t col)
-{
-    char text[8];
-
-    if ( idx >= me->sheet_n )
-    {
-        return;
-    }
-    lv_obj_t * const lbl = lv_obj_find_by_name(me->sheet_rows[idx], "name");
-
-    (void)snprintf(text, sizeof(text), "%u %%", (unsigned)pct);
-    if ( NULL != lbl )
-    {
-        lv_label_set_text(lbl, text);
-    }
-    gui_pill_fill(me->sheet_rows[idx], pct, col);
-}
-
-/**
  * @brief Rewrite the second line of row @p idx.
  *
- * gui_sheet_refresh_value()'s argument one line down: WHAT a row is about
+ * In place: WHAT a row is about
  * does not change while the sheet is up, but what it currently SAYS about
  * itself does - a signal that just went low, a refusal the reader has to be
  * told about. Rebuilding the sheet for either would throw the ring and
@@ -23525,10 +23384,6 @@ static void gui_sheet_fill(Gui * const me)
             gui_choice_fill(me);
             break;
         }
-        case GUI_SHEET_AUTOLOCK: {
-            gui_lock_fill(me);
-            break;
-        }
         case GUI_SHEET_DETAILS: {
             /* THE ROW, READ OUT: the face it wears, what it calls itself and
              * the line it declared. Its answers are Open and Delete, the pad's
@@ -23591,14 +23446,6 @@ static void gui_sheet_fill(Gui * const me)
 #if CONFIG_KODEOS_WIFI
             gui_kbd_fill(me);
 #endif
-            break;
-        }
-        case GUI_SHEET_KODY: {
-            /* Kody's pack as rows of the rail: where it comes from, how an
-             * update is going, and the one answer, Update, which
-             * fetches the official pack. While it cannot run the row is not
-             * there and the caption says why (rule 6). */
-            gui_kody_fill(me);
             break;
         }
         case GUI_SHEET_POWEROFF: {
@@ -23752,7 +23599,7 @@ static void gui_sheet_fill_again_as(Gui * const me, GuiSheet kind)
  * @brief Whether a row of the sheet that is up does something when it is
  *        pressed or tapped, and so clicks.
  *
- * A reading does nothing, and a press on it is not an act. The Screen card
+ * A reading does nothing, and a press on it is not an act. The Sleep page
  * is not asked: its rows click after the change (gui_screen_act()). Nor are
  * the Wi-Fi page's rows, the Bluetooth switch and Forget all: they click once
  * their owner has the request and thud when it had no room, and a press that
@@ -23783,19 +23630,11 @@ static bool gui_sheet_row_acts(Gui const * const me, uint16_t tag)
                    || ((uint16_t)GUI_TAG_TEST_ROW <= tag);
             break;
         }
-        case GUI_SHEET_KODY: {
-            acts = ((uint16_t)GUI_TAG_KODY_UPDATE == tag);
-            break;
-        }
         case GUI_SHEET_MORE: {
             /* The doors act; every other row of the flat list changes where
              * it stands and clicks after the change (gui_screen_act()). */
             acts = ((uint16_t)GUI_TAG_MORE <= tag)
                    && (((uint16_t)GUI_TAG_MORE + (uint16_t)GUI_MORE_COUNT) > tag);
-            break;
-        }
-        case GUI_SHEET_AUTOLOCK: {
-            acts = true;
             break;
         }
         default: {
@@ -23830,7 +23669,7 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
            (int)step);
     if ( (0 == step) && gui_sheet_row_acts(me, tag) )
     {
-        /* A row that does something clicks as it does it. The Screen card's
+        /* A row that does something clicks as it does it. A setting's
          * rows click after the change, so the new level is the one felt. */
         (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
     }
@@ -23857,23 +23696,12 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             break;
         }
 #endif
-        case GUI_SHEET_KODY: {
-            if ( (0 == step) && ((uint16_t)GUI_TAG_KODY_UPDATE == tag) )
-            {
-                gui_kody_update(me);
-            }
-            break;
-        }
         case GUI_SHEET_MORE: {
             /* Every row of Settings is a door, on the top button and a tap:
              * a page of its own, or the list of Kody's scenes or of the
              * vibration (gui_screen_act()). */
-            if ( (uint16_t)GUI_TAG_BRIGHT_VALUE == tag )
-            {
-                gui_sheet_level_step(me, idx, step);
-            }
-            else if ( ((uint16_t)GUI_TAG_MORE <= tag)
-                     && (((uint16_t)GUI_TAG_MORE + (uint16_t)GUI_MORE_COUNT) > tag) )
+            if ( ((uint16_t)GUI_TAG_MORE <= tag)
+                 && (((uint16_t)GUI_TAG_MORE + (uint16_t)GUI_MORE_COUNT) > tag) )
             {
                 if ( 0 == step )
                 {
@@ -23923,16 +23751,6 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             }
             break;
         }
-        case GUI_SHEET_AUTOLOCK: {
-            /* A time is picked on the top button or a tap, and left and
-             * right have nothing to step: the cursor walks the list on up
-             * and down. */
-            if ( 0 == step )
-            {
-                gui_lock_pick(me, tag);
-            }
-            break;
-        }
         default: {
             /* GUI_SHEET_BAT and GUI_SHEET_NONE. The battery sheet is the one
              * page in the settings that only reports: every row on it is a
@@ -23943,34 +23761,6 @@ static void gui_sheet_act(Gui * const me, uint8_t idx, int8_t step)
             break;
         }
     }
-}
-
-/**
- * @brief Step the value row @p idx by one press of left or right.
- *
- * One press is worth GUI_LEVEL_STEP, and that is the whole of what the pad
- * decides: where the new level comes from is this function's, what happens to
- * it is gui_bright_set()'s, which the finger on the track reaches by the
- * other road. The top button does nothing here - a level has no "act", and a
- * level that answered a press with a step would make the pad's vertical and
- * horizontal axes mean the same thing.
- *
- * @param me   The AO.
- * @param idx  The row, already known to carry a value.
- * @param step -1 or +1; 0 returns without touching anything.
- */
-static void gui_sheet_level_step(Gui * const me, uint8_t idx, int8_t step)
-{
-    if ( 0 == step )
-    {
-        return;
-    }
-    /* A pad press is DISCRETE: there is no gesture it is half of, so it keeps
-     * what it set. */
-    (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
-    (void)idx;
-    gui_bright_set(me, (int32_t)me->bright
-                       + ((int32_t)step * (int32_t)GUI_LEVEL_STEP), true);
 }
 
 /**
@@ -23998,7 +23788,7 @@ static void gui_sheet_level_keep(Gui * const me)
  *
  * THE ONE PLACE THE LEVEL MOVES, whichever gesture asked and whichever screen
  * it was on: a press of the pad or a finger on the track, on the control
- * centre's level or on the Screen page's bar. The gestures differ in how they
+ * centre's level. The gestures differ in how they
  * arrive at a number and in whether they are finished, and in nothing else:
  * the floor, the owner and the glass are one sentence said once.
  *
@@ -24041,15 +23831,6 @@ static void gui_bright_set(Gui * const me, int32_t pct, bool persist)
     display_brightness_request(me->bright, persist);
     me->sheet_value_dirty = !persist;
     kgui_screen_settings_level(me->bright);
-    if ( GUI_SHEET_MORE == me->sheet )
-    {
-        uint8_t const idx = gui_sheet_find(me, (uint16_t)GUI_TAG_BRIGHT_VALUE);
-
-        if ( (uint8_t)GUI_SHEET_ROWS_MAX > idx )
-        {
-            gui_sheet_refresh_value(me, idx, me->bright, KUI_COLOR_TEXT_ON_BG);
-        }
-    }
 }
 
 /**
@@ -28732,11 +28513,6 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
 {
     switch ( (GuiMore)which )
     {
-        case GUI_MORE_SCREEN: {
-            (void)snprintf(out, cap, "%u %%, auto-lock %s", (unsigned)me->bright,
-                           gui_lock_choice(me->lock_s)->label);
-            break;
-        }
         case GUI_MORE_BAT: {
             kgui_setrow_battery(gui_bat_known(me), me->soc,
                                 (uint8_t)GUI_SET_BAT_CHG == me->bat_state, out, cap);
@@ -28783,10 +28559,6 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
         }
         case GUI_MORE_PINS: {
             (void)snprintf(out, cap, "%s", kgui_setrow_pins(me->rail_3v3, me->rail_5v));
-            break;
-        }
-        case GUI_MORE_KODY: {
-            gui_assets_label(out, cap);
             break;
         }
         case GUI_MORE_TEST: {
@@ -29510,9 +29282,7 @@ static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const 
 static void gui_more_act(Gui * const me, uint16_t tag)
 {
     static const GuiSheet KINDS[GUI_MORE_COUNT] = {
-        [GUI_MORE_SCREEN] = GUI_SHEET_SCREEN,
         [GUI_MORE_BAT]    = GUI_SHEET_BAT,
-        [GUI_MORE_KODY]   = GUI_SHEET_KODY,
         [GUI_MORE_TEST]   = GUI_SHEET_TEST,
         [GUI_MORE_ABOUT]  = GUI_SHEET_ABOUT,
         [GUI_MORE_WIFI]   = GUI_SHEET_WIFI,
@@ -30202,34 +29972,6 @@ static const GuiListPage *gui_sheet_list_page(Gui const * const me,
 }
 
 /**
- * @brief Where the ring starts on a sheet that has just been opened.
- *
- * The first row on every sheet but the list of choices, which opens on the
- * choice that is on - the auto-lock time (gui_lock_find()): the answer the
- * reader already has is the place to look from, and the page shows it where
- * the row that opened the list stood (gui_sheet_ring_at()). A choice's row
- * in its table is its row on the card (gui_lock_fill()).
- *
- * @param me The AO, its sheet already the one being opened.
- * @return The row to ring.
- */
-static uint8_t gui_sheet_first_row(Gui const * const me)
-{
-    uint8_t row = 0U;
-
-    if ( GUI_SHEET_AUTOLOCK == me->sheet )
-    {
-        row = gui_lock_find(me->lock_s);
-    }
-    else
-    {
-        /* The first row; the page of choices keeps its cursor on an item
-         * (gui_choice_open()). */
-    }
-    return row;
-}
-
-/**
  * @brief Take the sheet away - or, from a list of choices, go back to its
  *        page (gui_sheet_body()). Posted, for gui_sheet_open_kind()'s
  *        reason.
@@ -30487,8 +30229,7 @@ static void gui_write_cancel(Gui * const me)
  *
  * The finger's half of this grammar lives in the callbacks: a tap on a row
  * rings it and acts (on_sheet_row_clicked()), a tap on the answer button
- * answers (on_sheet_action_clicked()), a press or a drag on a
- * value row sets the level under it (gui_sheet_value_row()), a drag down on a
+ * answers (on_sheet_action_clicked()), a drag down on a
  * card's header takes the card with the finger and closes it when it lands
  * down (gui_card_touch()), the body of a card takes no drag, a system card's
  * included, which only the bottom button's release closes, and a touch on the
@@ -30743,7 +30484,7 @@ static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed)
 }
 
 /**
- * @brief Keep what the panel is actually driven at, for the Screen card.
+ * @brief Keep what the panel is actually driven at, for the control centre.
  *
  * The only way this side can know it. The brightness store belongs to
  * AO_Display and the GUI never reads it - the kgui namespace holds what kgui
@@ -32222,7 +31963,7 @@ static void gui_face_scene_hour(Gui * const me)
 /**
  * @brief Choose the face's scene: it is kept, and Kody is put in it.
  *
- * Where `config key="scene"` and the Screen card's Kody row end
+ * Where `config key="scene"` and the list of Kody's scenes end
  * (gui_scene_config()). The scene is a choice from here on, which the hour
  * leaves alone, and kgui/scene keeps its name for the next boot; a store that
  * refuses is said, and the scene holds until the restart. When it is another
@@ -34546,7 +34287,7 @@ static void gui_assets_notify(kgui_assets_ev_t ev, uint16_t arg)
             {
                 gui_rest_reread(me);
             }
-            if ( (GUI_SHEET_MORE == me->sheet) || (GUI_SHEET_KODY == me->sheet)
+            if ( (GUI_SHEET_MORE == me->sheet)
                  || (GUI_SHEET_FAULT == me->sheet) || gui_scene_list_up(me) )
             {
                 gui_sheet_refill(me);
@@ -34554,10 +34295,7 @@ static void gui_assets_notify(kgui_assets_ev_t ev, uint16_t arg)
             break;
         }
         case KGUI_ASSETS_EV_INSTALL: {
-            if ( GUI_SHEET_KODY == me->sheet )
-            {
-                gui_sheet_refill(me);
-            }
+            /* No page shows it. */
             break;
         }
         case KGUI_ASSETS_EV_TRY: {
@@ -34759,165 +34497,6 @@ static void gui_assets_cmd(Gui const * const me, GuiAssetsCmdEvt const * const e
     {
         /* A job runs, or ran to its end already; its end closes the line. */
     }
-}
-
-/**
- * @brief The active pack, as More's Kody row says it.
- * @param out Where the line goes.
- * @param cap Its size.
- */
-static void gui_assets_label(char *out, size_t cap)
-{
-    kui_pack_src_t const src = kgui_assets_source();
-
-    if ( KUI_PACK_SRC_BUILTIN == src )
-    {
-        (void)snprintf(out, cap, "%s", "Built-in only");
-    }
-    else
-    {
-        const char *where = "Dot";
-
-        if ( KUI_PACK_SRC_SD == src )
-        {
-            where = "SD";
-        }
-        /* The middle dot is U+00B7 in UTF-8, the escape closed by the
-         * literal's end. */
-        (void)snprintf(out, cap, "%s %s " "\xc2\xb7" " %s", kgui_assets_pack_name(),
-                       kgui_assets_pack_version(), where);
-    }
-}
-
-/**
- * @brief Where the active pack comes from, in the reader's words.
- * @return "On the Dot", "On the card" or "Built-in".
- */
-static const char *gui_assets_source_word(void)
-{
-    kui_pack_src_t const src = kgui_assets_source();
-    const char *w = "Built-in";
-
-    if ( KUI_PACK_SRC_FS == src )
-    {
-        w = "On the Dot";
-    }
-    else if ( KUI_PACK_SRC_SD == src )
-    {
-        w = "On the card";
-    }
-    else
-    {
-        /* Built-in, as w already says. */
-    }
-    return w;
-}
-
-/**
- * @brief Ask for the official pack, as the Kody page's one answer does.
- *
- * @param me The AO.
- */
-static void gui_kody_update(Gui * const me)
-{
-    if ( gui_kody_can_update(me) )
-    {
-        if ( kgui_assets_update(NULL, me->wifi_linked) != KODE_OK )
-        {
-            KLOG_W(TAG, "assets: update refused why=busy");
-        }
-        gui_sheet_refill(me);
-    }
-}
-
-/**
- * @brief Write the Kody page: where the pack comes from, how an update
- *        goes, and the one answer.
- *
- * Which pack is on is More's Kody value (gui_assets_label()); this page does
- * not say it again.
- * Plain rows of the rail (no disc), the answer a yellow capsule among them:
- * Update, or Retry after a failure, absent while an update runs or cannot
- * start; the note that says why is a caption under the rows.
- *
- * @param me The AO.
- */
-static void gui_kody_fill(Gui * const me)
-{
-    const char *word = "Update";
-
-    gui_sheet_header_text(me, "Kody", "");
-    (void)gui_sheet_row_plain(me, "From", gui_assets_source_word(), KUI_COLOR_SURFACE);
-    if ( kgui_assets_installing() )
-    {
-        char prog[32];
-
-        (void)snprintf(prog, sizeof(prog), "%u of %u files",
-                       (unsigned)kgui_assets_install_done(),
-                       (unsigned)kgui_assets_install_of());
-        (void)gui_sheet_row_plain(me, "Updating", prog, KUI_COLOR_SURFACE);
-        word = NULL;
-    }
-    else if ( '\0' != kgui_assets_install_why()[0] )
-    {
-        (void)gui_sheet_row_plain(me, "The update failed", kgui_assets_install_why(),
-                                  KUI_COLOR_SURFACE);
-        word = "Retry";
-    }
-    else
-    {
-        /* Nothing under way and nothing failed. */
-    }
-    if ( !gui_kody_can_update(me) )
-    {
-        word = NULL;
-    }
-    if ( NULL != word )
-    {
-        (void)gui_page_action(me, (uint16_t)GUI_TAG_KODY_UPDATE, word, NULL, GUI_ACT_PRIMARY);
-    }
-    if ( '\0' != gui_kody_note(me)[0] )
-    {
-        gui_sheet_caption(me, gui_kody_note(me));
-    }
-}
-
-/**
- * @brief Whether the Kody card's Update can run now.
- * @param me The AO.
- * @return true with Wi-Fi up, no image being written and no install running.
- */
-static bool gui_kody_can_update(Gui const * const me)
-{
-    return me->wifi_linked && (!me->writing) && (!kgui_assets_installing());
-}
-
-/**
- * @brief The Kody card's small print: why Update is not there, or what it does.
- * @param me The AO.
- * @return The line.
- */
-static const char *gui_kody_note(Gui const * const me)
-{
-    const char *note = "Replaces the pack on the Dot. Your own scenes go on the card.";
-
-    if ( !me->wifi_linked )
-    {
-        note = "Connect Wi-Fi to update.";
-    }
-    else if ( me->writing )
-    {
-        note = "Wait for the write to end.";
-    }
-    else if ( kgui_assets_source() == KUI_PACK_SRC_SD )
-    {
-        note = "The card's pack is in use. Updates go to the Dot.";
-    }
-    else
-    {
-        /* The general case. */
-    }
-    return note;
 }
 
 /**
@@ -35324,7 +34903,7 @@ static uint8_t gui_lock_find(uint32_t s)
  * @brief The row of s_locks for @p s.
  *
  * Its own, and for a time the table does not hold - which lock_s never is
- * (gui_lock_load(), gui_lock_pick()) - the default's, so a reader of this is
+ * (gui_lock_load(), gui_lock_set()) - the default's, so a reader of this is
  * never handed nothing.
  *
  * @param s Seconds, 0 for never.
@@ -35385,46 +34964,6 @@ static void gui_lock_load(Gui * const me)
 }
 
 /**
- * @brief The list of auto-lock times: the Screen sheet's Auto-lock row,
- *        opened into a page of its own in Screen's place.
- *
- * The table's times in its order, each a choice row - the ringed slot of a column of choices -
- * and the time that is on checked in kode blue. The header says which time
- * that is, under Screen's own sun on the level's yellow: this is the same
- * page one level down. Every row is tagged GUI_TAG_LOCK plus its place in
- * s_locks, which is also its place on the card, and that is what lets the
- * ring start on the time that is on before a row of the list exists
- * (gui_sheet_first_row()).
- *
- * @param me The AO.
- */
-static void gui_lock_fill(Gui * const me)
-{
-    uint8_t const    on   = gui_lock_find(me->lock_s);
-    GuiSetLook const look = gui_more_look((uint8_t)GUI_MORE_SCREEN);
-
-    gui_sheet_header(me, look.glyph, KUI_COLOR_TEXT, "Auto-lock",
-                     gui_lock_choice(me->lock_s)->label);
-    for ( uint8_t i = 0U; GUI_LOCK_COUNT > i; ++i )
-    {
-        lv_color_t  col   = KUI_COLOR_SURFACE;
-        const void *glyph = NULL;
-
-        if ( i == on )
-        {
-            col   = KUI_COLOR_ACCENT;
-            glyph = &kui_glyph_check;
-        }
-        if ( gui_sheet_row(me, s_locks[i].label, NULL, col, glyph, NULL)
-            != NULL )
-        {
-            me->sheet_tag[me->sheet_n - 1U] =
-                (uint16_t)((uint16_t)GUI_TAG_LOCK + (uint16_t)i);
-        }
-    }
-}
-
-/**
  * @brief Make @p c the auto-lock time, and keep it for the next boot.
  *
  * Written even when it names the time already on: a choice made on purpose,
@@ -35442,36 +34981,6 @@ static void gui_lock_set(Gui * const me, GuiLock const * const c)
     {
         KLOG_W(TAG, "the store refused kgui/%s; the auto-lock holds until "
                     "the next reboot", GUI_NVS_KEY_LOCK);
-    }
-}
-
-/**
- * @brief Pick an auto-lock time from the list: it applies at once, it is
- *        kept, and the card goes back to Screen.
- *
- * The top button's release and a tap on a row both end here
- * (gui_sheet_act()). The new time counts from the next moment nothing is
- * going on - a card up holds the count (gui_idle_check()) - and kgui/lock
- * keeps it for the next boot: a pick is a choice made on purpose, so it is
- * written even when it names the time already on, which also mends a
- * record the boot could not read. Nothing is rebuilt from here, because a
- * tap arrives inside the click callback of the very row being picked: the
- * way back is the list's close, posted (gui_sheet_close()), and
- * gui_sheet_body() answers it by turning the card back into Screen, whose
- * Auto-lock row is built from the time just picked.
- *
- * @param me  The AO.
- * @param tag The row's tag: GUI_TAG_LOCK plus its place in s_locks.
- */
-static void gui_lock_pick(Gui * const me, uint16_t tag)
-{
-    /* A tag below the list's first, or past its last row, is no time. */
-    if ( ((uint16_t)GUI_TAG_LOCK <= tag)
-        && ((uint16_t)(tag - (uint16_t)GUI_TAG_LOCK)
-            < (uint16_t)GUI_LOCK_COUNT) )
-    {
-        gui_lock_set(me, &s_locks[tag - (uint16_t)GUI_TAG_LOCK]);
-        gui_sheet_close(me);
     }
 }
 
@@ -35897,7 +35406,7 @@ static bool gui_scene_word_ok(const char *w)
  *        picks from here on.
  *
  * The one place a choice is forgotten, for the console's `auto` and for the
- * Screen card's Kody's scene row alike.
+ * list of Kody's scenes alike.
  *
  * @param me The AO.
  */
@@ -35942,7 +35451,7 @@ static const char *gui_scene_word(Gui const * const me)
 /**
  * @brief Answer `config key="scene"`, choosing or forgetting first when asked.
  *
- * A scene to choose is chosen as the Screen card's row chooses it
+ * A scene to choose is chosen as the list of scenes chooses it
  * (gui_face_scene_choose()): kept, and Kody is put in it, on the face's next
  * tick while he is on the glass and otherwise the next time the face is seen.
  * GUI_SCENE_AUTO forgets the choice: the key goes from the store, and the
@@ -36121,7 +35630,7 @@ static void gui_pref_usb(Gui * const me, bool on)
  *        asked.
  *
  * `haptic_ui` is a word, `usb_awake` on or off. A set is
- * applied at once, kept, and shown on the Screen card if it is up; the answer
+ * applied at once, kept, and shown on the page that has it if it is up; the answer
  * is the value in force and whether the store holds it.
  *
  * @param me The AO.
@@ -36534,11 +36043,11 @@ static bool gui_scene_list_up(Gui const * const me)
     return (GUI_SHEET_CHOICE == me->sheet) && (&s_scene_choice == me->choice);
 }
 
-/** @brief A setter of one of the Screen card's switches. */
+/** @brief A setter of one of the settings' switches. */
 typedef void (*gui_flag_set_fn)(Gui * const me, bool on);
 
 /**
- * @brief Flip one of the Screen card's switches on the top button or a tap.
+ * @brief Flip one of the settings' switches on the top button or a tap.
  *
  * A step left or right is not a switch's: nothing changes.
  *
@@ -36809,35 +36318,6 @@ static bool gui_rail_5v_ask(Gui * const me)
         asked = true;
     }
     return asked;
-}
-
-/**
- * @brief Add one setting's row to the Screen card.
- *
- * @param me   The AO.
- * @param tag  The row's tag.
- * @param name The setting.
- * @param sub  Its value, in the card's words.
- * @param on   Which way a switch stands (kgui_pagerow_set()); ignored when
- *             @p is_switch is false.
- * @param is_switch true for a switch, false for a row that steps.
- */
-static void gui_screen_row(Gui * const me, uint16_t tag, const char *name,
-                           const char *sub, bool on, bool is_switch,
-                           const void *glyph)
-{
-    if ( is_switch )
-    {
-        (void)gui_page_row(me, tag, name, sub, glyph, KGUI_PAGEROW_SWITCH, on);
-    }
-    else if ( gui_sheet_row(me, name, sub, KUI_COLOR_SURFACE, glyph, NULL) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = tag;
-    }
-    else
-    {
-        /* The page is full. */
-    }
 }
 
 /**
@@ -42376,7 +41856,7 @@ static QState gui_settings_events(Gui * const me, QEvt const * const e)
              *
              * The panel is the fourth owner, for the same reason and not for
              * the panel's sake: `brightness pct=40` from the console moves the glass
-             * without telling this side, and the Screen card would open on
+             * without telling this side, and the level would open on
              * the level the boot seeded. Asking here keeps a screen whose
              * whole job is showing what IS from being the one thing that is
              * out of date. */
@@ -42754,7 +42234,7 @@ static QState gui_sheet_leave(Gui * const me, QStateHandler home)
          * bottom button, a drag down on its header and a pick all
          * close this way, and the card turns back into the page
          * where it stands, ringed on the row that opened the list -
-         * Screen's Auto-lock - built from the choice that is on. */
+         * Time's zones - built from the choice that is on. */
         uint16_t door = list->door;
         uint8_t  row;
 
@@ -42949,9 +42429,9 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
                 gui_face_kody_hide(me);
             }
             /* Blank, fill, ring a row: gui_sheet_fill_again()'s three steps,
-             * entered at the sheet's own first row (gui_sheet_first_row())
+             * entered at the sheet's own first row
              * rather than where the sheet before this one left its ring. */
-            me->sheet_sel = gui_sheet_first_row(me);
+            me->sheet_sel = 0U;
             if ( me->test_sel_owed )
             {
                 /* A guided test's end brings the rail back on its row. */
@@ -43260,7 +42740,7 @@ static QState gui_sheet_events(Gui * const me, QEvt const * const e,
                         slot = 0U;
                     }
                 }
-                me->sheet_sel = gui_sheet_first_row(me);
+                me->sheet_sel = 0U;
                 gui_sheet_ask_first(me);
                 gui_sheet_fill_again(me);
                 gui_sheet_ring_at(me, slot);
