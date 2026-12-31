@@ -131,57 +131,51 @@ bool kgui_crit_waits(bool locked, bool system, bool yields, bool guided, bool pa
 /* ---- The factory reset ----------------------------------------------------- */
 
 #define KGUI_RESET_ROW         "Factory reset"            /**< About's row that asks for it. */
-#define KGUI_RESET_ROW_SUB     "Erase apps and settings"  /**< ...and the line under it. */
 #define KGUI_RESET_ASK         "Factory reset?"           /**< The question's title. */
 #define KGUI_RESET_ASK_DETAIL  "Removes apps, settings, networks and paired devices." /**< ...its body: what goes. */
 #define KGUI_RESET_KEEP        "Keep"                     /**< The question's left pill: nothing is done. */
 #define KGUI_RESET_BUTTON      "Reset"                    /**< The question's right pill: the reset. */
 #define KGUI_RESET_TITLE       "Couldn't reset"           /**< The refusal's title. */
 #define KGUI_RESET_WAIT_NAME   "Erasing"                  /**< The wait's name. */
-#define KGUI_RESET_WAIT_DETAIL "The Kode restarts\nwhen it is done."   /**< ...and what comes after it. */
-#define KGUI_RESET_REFUSED_SUB "Not done"                 /**< kgui_reset_sub(): nothing was erased. */
-#define KGUI_RESET_PARTLY_SUB  "Partly done"              /**< kgui_reset_sub(): some of it was. */
-#define KGUI_RESET_NO_WELCOME  "The welcome app is not on this Kode" /**< Why, when the welcome app is neither installed nor on the card. */
-#define KGUI_RESET_BUSY        "Busy: try again in a moment"         /**< Why, when the board could not take the request. */
-#define KGUI_RESET_NOTHING     "Nothing was erased.\nRestart the Kode,\nthen try again."               /**< Why, stopped before anything went. */
-#define KGUI_RESET_NO_RADIO    "Wi-Fi did not answer.\nNothing was erased.\nRestart, then try again." /**< Why, stopped at the C5's link. */
-#define KGUI_RESET_NO_INSTALL  "The welcome app did not\ngo in. Your data is here.\nTry again."        /**< Why, stopped writing the welcome app. */
-#define KGUI_RESET_RADIO_QUIT  "Wi-Fi stopped.\nApps and settings stay.\nRestart, then try again." /**< Why, stopped at the C5's wipe. */
-#define KGUI_RESET_APPS_STAY   "Networks are gone.\nApps and settings stay.\nRestart, then try again."  /**< Why, stopped removing the apps. */
-#define KGUI_RESET_FILES_STAY  "Networks and apps gone.\nSettings stay.\nRestart, then try again."     /**< Why, stopped taking the apps' files off the media. */
-#define KGUI_RESET_SOME_STAY   "Networks and apps gone.\nSome settings stay.\nRestart, then try again." /**< Why, stopped erasing the settings. */
-#define KGUI_RESET_ALL_GONE    "Everything is erased.\nRestart the Kode."      /**< Why, when only the closing request failed. */
-#define KGUI_RESET_STOPPED_AT  "Stopped at "              /**< Why, before the word of a step nobody named. */
-#define KGUI_RESET_WHY_MAX     24U                        /**< Room for "Stopped at " and the longest step's word, "request", terminator included. */
+#define KGUI_RESET_WAIT_DETAIL "Keep it on. It takes a few\nminutes and then restarts." /**< ...and what to do meanwhile. */
+#define KGUI_RESET_CLOSE       "Close"                    /**< The refusal's left pill: it is left as it is. */
+#define KGUI_RESET_RETRY       "Retry"                    /**< The refusal's right pill: the question again. */
+#define KGUI_RESET_NOTHING     "Nothing was erased."      /**< The refusal's line, stopped before anything went. */
+#define KGUI_RESET_SOME        "Some things were erased." /**< ...stopped once the erasing had begun. */
+#define KGUI_RESET_GONE_TITLE  "All erased"               /**< The title when only the restart is left. */
+#define KGUI_RESET_GONE        "Restart to finish."       /**< ...its line. */
+#define KGUI_RESET_RESTART     "Restart"                  /**< ...and its one button. */
+
+/** @brief How much a factory reset that stopped had erased. */
+typedef enum {
+    KGUI_RESET_LEFT_ALL = 0,   /**< Nothing was erased. */
+    KGUI_RESET_LEFT_SOME,      /**< Some of it was, and some is still there. */
+    KGUI_RESET_LEFT_RESTART    /**< Everything was: only the restart is left. */
+} kgui_reset_left_t;
 
 /**
- * @brief The line the factory reset's card shows when the reset did not happen.
- *
- * The step and the status are FactoryResetRspEvt's. The string stays good
- * until the next call.
- *
- * @param step   The step that stopped the reset: a kboot_reset_step_t, as an integer.
- * @param status That step's kode_status_t, as an integer.
- * @return KGUI_RESET_NO_WELCOME for step FIND with KODE_DENIED,
- *         KGUI_RESET_BUSY for step FIND with KODE_NO_RESOURCES, a sentence that
- *         says what is gone and what stays for any other failure of a known
- *         step, KGUI_RESET_STOPPED_AT and the step's word
- *         (boot_reset_step_name()) for one nobody named, and "" for KODE_OK.
- *         Never NULL.
- */
-const char *kgui_reset_why(uint8_t step, uint32_t status);
-
-/**
- * @brief The line over kgui_reset_why(): whether the reset that stopped had begun
- *        to erase.
+ * @brief How much a factory reset that stopped had erased.
  *
  * The steps run what can fail first, so the step says it (kaos.h).
  *
  * @param step The step that stopped the reset: a kboot_reset_step_t, as an integer.
- * @return KGUI_RESET_REFUSED_SUB up to and including the install step,
- *         KGUI_RESET_PARTLY_SUB from the wipe on. Never NULL.
+ * @return KGUI_RESET_LEFT_ALL up to and including the install step,
+ *         KGUI_RESET_LEFT_RESTART at the closing request, and
+ *         KGUI_RESET_LEFT_SOME for any other step, one nobody named included.
  */
-const char *kgui_reset_sub(uint8_t step);
+kgui_reset_left_t kgui_reset_left(uint8_t step);
+
+/**
+ * @brief The line the factory reset's card shows when the reset did not end.
+ *
+ * One short sentence: the step and its status are in the log.
+ *
+ * @param step   The step that stopped the reset: a kboot_reset_step_t, as an integer.
+ * @param status That step's kode_status_t, as an integer.
+ * @return KGUI_RESET_NOTHING, KGUI_RESET_SOME or KGUI_RESET_GONE, by
+ *         kgui_reset_left(); "" for KODE_OK. Never NULL.
+ */
+const char *kgui_reset_why(uint8_t step, uint32_t status);
 
 #ifdef __cplusplus
 }

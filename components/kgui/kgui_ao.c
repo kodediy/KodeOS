@@ -19440,19 +19440,33 @@ static void gui_reset_fill(Gui * const me)
  * The wait is a LOCKED card with the edge turning: nothing to press, and home
  * and the lock are refused, until AO_Boot answers. A reset that worked is
  * never drawn: AO_Boot restarts the board. One that did
- * not takes the edge off and says why (kgui_reset_why()); the card is no
- * longer locked, and OK or BOT closes it.
+ * not takes the edge off and says what is gone in one sentence
+ * (kgui_reset_why()); the card is no longer locked. Close or BOT leaves it,
+ * and Retry goes back to the question, never straight to the erasing. With
+ * everything erased only the restart is left, and Restart does it.
  *
  * @param me The AO.
  */
 static void gui_resetting_fill(Gui * const me)
 {
     gui_frame_begin(me);
-    kgui_sys_glyph(&me->sys, &kui_glyph_chip_96, KUI_COLOR_DANGER);
+    kgui_sys_glyph(&me->sys, &kui_glyph_chip_96, KUI_COLOR_TEXT_ON_BG);
     if ( me->rs_answered )
     {
+        const char * const why = kgui_reset_why(me->rs_step, (uint32_t)me->rs_status);
+
         me->sheet_locked = false;
-        gui_tell_card(me, KGUI_RESET_TITLE, kgui_reset_why(me->rs_step, (uint32_t)me->rs_status));
+        if ( KGUI_RESET_LEFT_RESTART == kgui_reset_left(me->rs_step) )
+        {
+            gui_card_edge_off(me);
+            kgui_sys_card(&me->sys, KGUI_RESET_GONE_TITLE, why);
+            gui_sheet_action(me, KGUI_RESET_RESTART, GUI_ACT_PRIMARY);
+        }
+        else
+        {
+            gui_ask_card(me, KGUI_RESET_TITLE, why, KGUI_RESET_CLOSE, KGUI_RESET_RETRY,
+                         GUI_ACT_PRIMARY);
+        }
     }
     else
     {
@@ -20965,6 +20979,24 @@ static void gui_sheet_action_act(Gui * const me, bool remote)
         case GUI_SHEET_RESET: {
             /* The question's answer: the card turns into the wait. */
             gui_reset_go(me);
+            break;
+        }
+        case GUI_SHEET_RESETTING: {
+            if ( !me->rs_answered )
+            {
+                /* The wait takes no answer. */
+            }
+            else if ( KGUI_RESET_LEFT_RESTART == kgui_reset_left(me->rs_step) )
+            {
+                KLOG_N(TAG, "factory reset: everything is erased; restarting to finish");
+                khal_restart();
+            }
+            else
+            {
+                /* Retry: the question again, with its Keep. */
+                KLOG_N(TAG, "factory reset? asked again");
+                gui_sheet_open_kind(me, GUI_SHEET_RESET);
+            }
             break;
         }
         case GUI_SHEET_FORGET: {
@@ -29356,7 +29388,7 @@ static void gui_about_fill(Gui * const me)
     /* The factory reset, under Update and red like Delete: it only opens the
      * question (gui_reset_fill()), which says what goes before anything is
      * asked of AO_Boot. */
-    (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_RESET, KGUI_RESET_ROW, KGUI_RESET_ROW_SUB,
+    (void)gui_page_action(me, (uint16_t)GUI_TAG_ABOUT_RESET, KGUI_RESET_ROW, NULL,
                           GUI_ACT_DANGER);
 }
 
