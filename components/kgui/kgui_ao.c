@@ -1418,6 +1418,8 @@ typedef enum {
 #define GUI_FORGET_WIFI_BODY   "You'll need the password again." /**< ...and its body. */
 #define GUI_FORGET_BLE_TITLE   "Forget all devices?"        /**< The paired devices' question's title. */
 #define GUI_FORGET_BLE_BODY    "You'll need to pair them again." /**< ...and its body. */
+#define GUI_FORGET_ONE_TITLE   "Forget this device?"        /**< The title when one device alone is paired. */
+#define GUI_FORGET_ONE_BODY    "You'll need to pair it again." /**< ...and its body. */
 #define GUI_FORGET_TITLE_MAX   48U                          /**< Room for the network question's title: the words and a 32 byte name. */
 #define GUI_FAIL_TITLE_APP     "Couldn't "  /**< The failure's title of an app, before its verb. */
 #define GUI_FAIL_TITLE_OS      "Couldn't update kodeOS"     /**< The failure's title of a kodeOS update. */
@@ -1479,8 +1481,9 @@ typedef enum {
 #define GUI_CONFIG_KEY_BLE_NAME "ble_name" /* `config`'s name for kgui/blename. */
 #define GUI_BLE_NAME_NONE     "-"      /* `ble_name`'s value for no name: the serial. */
 #define GUI_BLE_NAME_BARE     "KODE-DOT" /* The name with neither a stored one nor a serial. */
-#define GUI_TAG_BLE_NAME      44U   /* the name it shows                    */
 #define GUI_TAG_BLE_FORGET    43U   /* forget every one of them             */
+#define GUI_BLE_AIR_MAX       30U   /**< The name on the air and its terminator (BleStateEvt.name). */
+#define GUI_BLE_COUNT_MAX     16U   /**< "255 devices" and its terminator. */
 #define GUI_TAG_BLE_PAIR      45U   /* show the board, so a new one pairs   */
 #define GUI_TAG_BAT_VALUE     50U   /* what is left, as a fill              */
 #define GUI_TAG_BAT_FLOW      51U   /* charging or discharging, and at what */
@@ -1694,7 +1697,10 @@ static const GuiListPage s_list_pages[] = {
  */
 #define GUI_PAIR_HOLD_MS     1200U
 #define GUI_PAIR_OK_WORD     "Paired"      /**< The outcome of a pairing that went through, and the name of its screen. */
-#define GUI_PAIR_NO_WORD     "Not paired"  /**< The name of the screen of a pairing that did not. */
+#define GUI_PAIR_NO_WORD     "Couldn't pair" /**< The title of a pairing that did not. */
+#define GUI_PAIR_NO_LINE     "Try again\non the other device." /**< ...and what to do about it. */
+#define GUI_PAIR_CLOSE       "Close"       /**< The code's button: it refuses the pairing. */
+#define GUI_PAIR_HIDDEN      "Tap Pair new device" /**< The hint when a device asks and the board takes no new one. */
 #define GUI_PAIR_TEXT_Y      240           /**< Where the words under a pairing's code begin. */
 #endif
 
@@ -3008,6 +3014,7 @@ typedef struct {
     bool     ble_pair_wait;  /**< It was asked with a device connected and
                               *   starts when that one leaves.              */
     bool     ble_linked;     /**< A device is connected: nothing is on the air. */
+    char     ble_air[GUI_BLE_AIR_MAX]; /**< The name it is advertised with, as AO_Radio says it. */
     bool     ble_console;    /**< A central is attached to the console.     */
     uint8_t  ble_bonds;      /**< Bonded peers in the store. A COUNT is all
                                *   the radio exposes - no names, no
@@ -3487,6 +3494,7 @@ static void gui_zone_open(Gui * const me);
 static uint32_t gui_time_minute(Gui const * const me);
 #if CONFIG_KODEOS_BLE
 static const char *gui_ble_name_shown(Gui const * const me);
+static const char *gui_ble_state_words(Gui const * const me);
 static void gui_ble_name_send(Gui const * const me);
 static void gui_ble_name_config(Gui * const me, KodeConfigReqEvt const * const r);
 #endif
@@ -3598,6 +3606,7 @@ static void gui_wifi_chan_row(Gui * const me);
 #endif
 #if CONFIG_KODEOS_BLE
 static void gui_ble_fill(Gui * const me);
+static void gui_ble_devices(Gui * const me);
 static void gui_ble_act(Gui * const me, uint16_t tag);
 #endif
 static void gui_haptic_row(AutotestRowEvt const * const r);
@@ -5395,7 +5404,7 @@ static void gui_pair_show(Gui * const me, uint32_t passkey)
 /** @brief The pairing ended: say why, then take the sheet away. */
 static void gui_pair_done(Gui * const me, uint8_t outcome)
 {
-    const char *why = "Pairing failed";
+    const char *why = GUI_PAIR_NO_WORD;
 
     /* The passkey is spent whatever comes next: it does not stay in this AO,
      * not even when there is no card left to close. */
@@ -5414,9 +5423,6 @@ static void gui_pair_done(Gui * const me, uint8_t outcome)
     {
         case (uint8_t)KDRV_BLE_PAIR_OK:
             why = GUI_PAIR_OK_WORD;
-            break;
-        case (uint8_t)KDRV_BLE_PAIR_GONE:
-            why = "The other device disconnected";
             break;
         case (uint8_t)KDRV_BLE_PAIR_REJECTED:
             /* You closed it. The explanation is you, and a sheet that stayed
@@ -5439,7 +5445,8 @@ static void gui_pair_done(Gui * const me, uint8_t outcome)
          * takes its place because it answers the instruction that was
          * standing there. The fill reads pair_live for both. */
         gui_sheet_refill(me);
-        me->pair_hold  = true;
+        /* A pairing that failed waits for its OK. */
+        me->pair_hold  = ((uint8_t)KDRV_BLE_PAIR_OK == outcome);
         me->pair_until = khal_time_ms() + GUI_PAIR_HOLD_MS;
     }
 }
@@ -23399,8 +23406,8 @@ static void gui_edge_tick(Gui * const me, uint32_t now)
  * @brief Write the pairing screen: the code under Bluetooth's glyph with the
  *        edge turning, or the outcome with the edge closed or cut.
  *
- * The code and a pairing that worked have no button; one that did not has OK.
- * Closing the card refuses a live passkey (gui_pair_yield()).
+ * The code has Close, which refuses the pairing (gui_pair_yield()); a pairing
+ * that did not work has OK and waits for it; one that worked has no button.
  *
  * @param me The AO.
  */
@@ -23420,6 +23427,7 @@ static void gui_pair_fill(Gui * const me)
                        me->pair_code, &me->pair_code[3]);
         kgui_sys_code(&me->sys, shown);
         kgui_sys_text(&me->sys, GUI_PAIR_TEXT_Y, KGUI_SYS_ROOM_NONE, NULL, "Type this code", "on the other device");
+        gui_sheet_action(me, GUI_PAIR_CLOSE, GUI_ACT_NEUTRAL);
         kgui_ring_spin(&me->glass, khal_time_ms());
     }
     else if ( (NULL != me->pair_why) && (strcmp(me->pair_why, GUI_PAIR_OK_WORD) == 0) )
@@ -23429,7 +23437,7 @@ static void gui_pair_fill(Gui * const me)
     }
     else
     {
-        gui_tell_card(me, GUI_PAIR_NO_WORD, me->pair_why);
+        gui_tell_card(me, GUI_PAIR_NO_WORD, GUI_PAIR_NO_LINE);
     }
 }
 #endif
@@ -26080,6 +26088,20 @@ static void gui_ble_name_config(Gui * const me, KodeConfigReqEvt const * const r
 }
 
 /**
+ * @brief What Bluetooth says about itself, on its page and in the settings.
+ *
+ * @param me The AO.
+ * @return The words (kgui_ble_words()).
+ */
+static const char *gui_ble_state_words(Gui const * const me)
+{
+    kgui_radio_view_t const v = { me->ble_on, false, false,
+                                  me->radio_relinking, me->radio_gave_up };
+
+    return kgui_ble_words(&v, me->adv_on);
+}
+
+/**
  * @brief The Bluetooth sheet: the switch, then what the radio will admit to.
  *
  * AND THAT IS NOT MUCH, which is the whole design of this page. The stack
@@ -26089,120 +26111,103 @@ static void gui_ble_name_config(Gui * const me, KodeConfigReqEvt const * const r
  * drawing a list of peers that would have to be invented.
  *
  * The switch is row 0 for the Wi-Fi sheet's reason, pinned to the top the
- * same way and under no title, and with the stack off it is the only row:
- * everything under it is about a radio that is not running.
+ * same way. While the board can be found by a new device the page says the
+ * name to look for, as it is advertised, and nothing else.
  *
  * @param me The AO.
  */
 static void gui_ble_fill(Gui * const me)
 {
     GuiSetLook const look = gui_set_look((uint8_t)GUI_SET_BLE);
-    char b[24];
 
-    /* The name a phone will see in its own list, which is the serial and not
-     * the printed form - kdrv_ble advertises khal_identity_serial(), and a
-     * subtitle that prettified it would be showing a name nobody can search
-     * for. Static for the life of the boot, so it cannot go stale. */
-    lv_color_t disc = KUI_COLOR_TEXT;
-    lv_color_t row  = KUI_COLOR_OFF;
-    /* "Visible" rather than "Advertising": what the state means to somebody
-     * holding a phone is whether this board can be found. */
-    const char *state = "Off";
+    /* It puts the page's title up. */
+    gui_sheet_header(me, look.glyph, KUI_COLOR_TEXT, "", "");
 
-    if ( me->ble_on )
-    {
-        disc  = look.col;
-        row   = look.col;
-        state = "On";
-        if ( me->adv_on )
-        {
-            state = "Visible";
-        }
-        if ( me->radio_gave_up || me->radio_relinking )
-        {
-            state = gui_radio_words(me, true, false, false);
-        }
-    }
-    gui_sheet_header(me, look.glyph, disc, "",
-                     khal_identity_valid() ? khal_identity_serial()
-                                           : "KODE-DOT");
-    /* No header over the page (no titles at the top): the
-     * switch, pinned first, says what the radio is doing. */
+    lv_obj_t * const sw = gui_page_row(me, (uint16_t)GUI_TAG_BLE_SWITCH, "Bluetooth",
+                                       gui_ble_state_words(me), look.glyph, KGUI_PAGEROW_SWITCH,
+                                       me->ble_on);
 
-    if ( gui_sheet_row(me, "Bluetooth", state, row, look.glyph, NULL) == NULL )
+    if ( NULL == sw )
     {
         return;
     }
-    me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_SWITCH;
     if ( !me->ble_on )
     {
-        return;
+        gui_sheet_caption(me, "Turn it on to pair a phone\nor a computer.");
     }
-    if ( me->radio_gave_up )
+    else if ( me->radio_gave_up )
     {
-        gui_sheet_caption(me, "Bluetooth stopped.\nTurn it off and on,\nor restart your Dot");
-        return;
+        gui_page_disc(sw, false);
+        gui_sheet_caption(me, "Turn it off and on, or\nrestart your Kode Dot");
     }
+    else if ( me->radio_relinking )
+    {
+        /* The radio chip is coming back: nothing under the switch would work. */
+    }
+    else if ( me->adv_on )
+    {
+        char note[sizeof("On your phone or\ncomputer, choose\n") + GUI_BLE_AIR_MAX];
 
-    /* The name to look for in the app: the serial, as it is
-     * advertised, never the printed form; a stored one without its prefix. A
-     * reading: `config key="ble_name"` changes it. */
-    if ( gui_sheet_row(me, "Visible as", gui_ble_name_shown(me),
-                      KUI_COLOR_SURFACE, &kui_glyph_info, NULL) != NULL )
-    {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_NAME;
+        (void)snprintf(note, sizeof(note), "On your phone or\ncomputer, choose\n%s", me->ble_air);
+        gui_sheet_caption(me, note);
     }
-
-    /* The one peer this board can actually name, and only because of what it
-     * is doing rather than who it is: something is reading the console. */
-    if ( me->ble_console )
+    else
     {
-        if ( gui_sheet_row(me, "In use by", "A paired device", look.col, &kui_glyph_check,
-                          NULL) != NULL )
+        gui_ble_devices(me);
+    }
+}
+
+/**
+ * @brief The rows of the devices: the one connected or how many are paired,
+ *        and what can be done about them.
+ *
+ * @param me The AO; Bluetooth is on and hides from new devices.
+ */
+static void gui_ble_devices(Gui * const me)
+{
+    if ( me->ble_linked )
+    {
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BLE_CONSOLE, "Connected", "1 device",
+                           &kui_glyph_check_30, KGUI_PAGEROW_READ, true);
+    }
+    else if ( 0U < me->ble_bonds )
+    {
+        char        b[GUI_BLE_COUNT_MAX];
+        const char *plural = "s";
+
+        if ( 1U == me->ble_bonds )
         {
-            me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_CONSOLE;
+            plural = "";
         }
+        (void)snprintf(b, sizeof(b), "%u device%s", (unsigned)me->ble_bonds, plural);
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_BLE_BONDS, "Paired", b, &kui_glyph_lock_30,
+                           KGUI_PAGEROW_READ, false);
     }
-
-    (void)snprintf(b, sizeof(b), "%u device%s", (unsigned)me->ble_bonds,
-                   (1U == me->ble_bonds) ? "" : "s");
-    if ( gui_sheet_row(me, "Paired", b, KUI_COLOR_SURFACE, &kui_glyph_lock,
-                      NULL) != NULL )
+    else
     {
-        me->sheet_tag[me->sheet_n - 1U] = (uint16_t)GUI_TAG_BLE_BONDS;
+        /* Nothing paired and nothing connected: the switch says the rest. */
     }
 
     /* With a device bonded the board hides from everyone else and takes no
-     * new one: this shows it for five minutes, so another can pair. While
-     * that time runs the row says so; it ends early when a device pairs.
-     * With a device connected nothing is on the air, and the row says when
-     * the board will show itself instead (kgui_ble_pair_words()). */
-    if ( 0U < me->ble_bonds )
-    {
-        const char * const sub = kgui_ble_pair_words(me->ble_pair_open, me->ble_pair_wait,
-                                                     me->ble_linked);
-
-        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_PAIR, "Pair new device", sub,
-                              GUI_ACT_SECONDARY);
-    }
-
-    /* Offered only when there is something to forget, and honest about the
-     * one state in which it will be refused: AO_Radio will not clear the
-     * store while a central is attached, because that would leave the phone
-     * holding a key this board no longer has. Saying so on the row beats
-     * finding out by pressing it. */
+     * new one: Pair new device shows it for five minutes. With a device
+     * connected nothing is on the air, and the line under it says what to do
+     * for the other to come in (kgui_ble_pair_words()). */
     if ( 0U < me->ble_bonds )
     {
         const char *refusal = NULL;
 
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_PAIR, "Pair new device",
+                              kgui_ble_pair_words(me->ble_pair_open, me->ble_pair_wait,
+                                                  me->ble_linked),
+                              GUI_ACT_SECONDARY);
         if ( me->ble_console )
         {
+            /* AO_Radio does not clear the store while a device reads the
+             * console: the phone would hold a key the board no longer has. */
             refusal = "Disconnect first";
         }
-        /* An action, not a choice: a capsule of its own colour with no
-         * disc, as kshell's rail draws one. */
-        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_FORGET, "Forget all", refusal,
-                              GUI_ACT_TERTIARY);
+        (void)gui_page_action(me, (uint16_t)GUI_TAG_BLE_FORGET, "Forget device", refusal,
+                              GUI_ACT_DANGER);
     }
 }
 
@@ -26305,8 +26310,15 @@ static void gui_forget_fill(Gui * const me)
     me->sheet_locked = false;
     if ( me->forget_ble )
     {
-        (void)snprintf(title, sizeof(title), "%s", GUI_FORGET_BLE_TITLE);
+        const char *ask = GUI_FORGET_BLE_TITLE;
+
         body = GUI_FORGET_BLE_BODY;
+        if ( 1U == me->ble_bonds )
+        {
+            ask  = GUI_FORGET_ONE_TITLE;
+            body = GUI_FORGET_ONE_BODY;
+        }
+        (void)snprintf(title, sizeof(title), "%s", ask);
     }
     else
     {
@@ -28581,7 +28593,8 @@ static bool gui_fault_pad_taken(Gui * const me)
 
 /**
  * @brief Whether the card on the glass rose with nobody asking: the card at
- *        boot, and the fault notice while it yields (kgui_fault_yields()).
+ *        boot, the fault notice while it yields (kgui_fault_yields()), and a
+ *        pairing that did not work.
  *
  * Rest and the auto-lock count under such a card, and their door takes it
  * down with the glass (gui_idle_check(), gui_rest_check(), the sheet's
@@ -28592,7 +28605,12 @@ static bool gui_fault_pad_taken(Gui * const me)
  */
 static bool gui_sheet_unasked(Gui const * const me)
 {
-    return gui_update_boot_card(me)
+    bool pairing = false;
+
+#if CONFIG_KODEOS_BLE_PAIRING_PASSKEY
+    pairing = (GUI_SHEET_PAIRING == me->sheet) && (!me->pair_live) && (!me->pair_hold);
+#endif
+    return pairing || gui_update_boot_card(me)
            || ((GUI_SHEET_FAULT == me->sheet) && kgui_fault_yields(me->fault_face));
 }
 
@@ -28795,7 +28813,7 @@ static void gui_more_value(Gui const * const me, uint8_t which, char *out,
 #endif
 #if CONFIG_KODEOS_BLE
         case GUI_MORE_BLE: {
-            (void)snprintf(out, cap, "%s", gui_radio_words(me, me->ble_on, false, false));
+            (void)snprintf(out, cap, "%s", gui_ble_state_words(me));
             break;
         }
 #endif
@@ -38736,7 +38754,16 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
              * and Gui_tp_test refuse it instead, and so does a locked sheet
              * just below. */
             BlePairEvt const * const p = Q_EVT_CAST(BlePairEvt);
-            if ( me->sheet_locked )
+            if ( (uint8_t)KDRV_BLE_PAIR_REFUSED == p->phase )
+            {
+                /* Hung up on with no code made: no card is about it. Only the
+                 * page with the button that lets it in says so. */
+                if ( ((uint8_t)KDRV_BLE_PAIR_HIDDEN == p->outcome) && (GUI_SHEET_BLE == me->sheet) )
+                {
+                    kgui_hint(GUI_PAIR_HIDDEN);
+                }
+            }
+            else if ( me->sheet_locked )
             {
                 /* A LOCKED SHEET is the same refusal one level down: the
                  * card is up because the board is doing something it cannot
@@ -39995,7 +40022,8 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
                               && (b->bonds == me->ble_bonds)
                               && (b->pair_open == me->ble_pair_open)
                               && (b->pair_wait == me->ble_pair_wait)
-                              && (linked == me->ble_linked);
+                              && (linked == me->ble_linked)
+                              && (strcmp(b->name, me->ble_air) == 0);
 
             me->ble_on        = on;
             me->adv_on        = adv;
@@ -40004,6 +40032,7 @@ static QState Gui_running(Gui * const me, QEvt const * const e)
             me->ble_pair_open = b->pair_open;
             me->ble_pair_wait = b->pair_wait;
             me->ble_linked    = linked;
+            (void)snprintf(me->ble_air, sizeof(me->ble_air), "%s", b->name);
             /* The circle answers the switch and nothing else: advertising and
              * an attached central are traffic, not a switch, and they belong
              * to the Bluetooth sheet. The one exception is the blink, and
