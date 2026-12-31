@@ -89,7 +89,7 @@ static lv_obj_t *dt_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t co
 
 /**
  * @brief A page: a plain object as big as the card, off the glass, that holds
- *        the objects of one of the three pages.
+ *        the objects of the details.
  *
  * @return The page, or NULL.
  */
@@ -357,7 +357,7 @@ static int32_t dt_words_fit(const char *text, int32_t most, char *out, size_t ca
     (void)snprintf(out, cap, "%s", text);
     lv_text_get_size(&said, out, &kui_font_body, 0, 0, DT_TEXT_W, LV_TEXT_FLAG_NONE);
     end = strlen(out);
-    while ( ((most * body) < (said.y + (body / 2))) && (0U < end) )
+    while ( (most < ((said.y + (body / 2)) / body)) && (0U < end) )
     {
         /* Back to the end of the word before the last one. */
         while ( (0U < end) && (' ' != out[end - 1U]) )
@@ -377,7 +377,7 @@ static int32_t dt_words_fit(const char *text, int32_t most, char *out, size_t ca
         }
         (void)snprintf(&out[end], cap - end, DT_DOTS);
         lv_text_get_size(&said, out, &kui_font_body, 0, 0, DT_TEXT_W, LV_TEXT_FLAG_NONE);
-        if ( (most * body) < (said.y + (body / 2)) )
+        if ( most < ((said.y + (body / 2)) / body) )
         {
             out[end] = '\0';
         }
