@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "kgui_haptic.h"
 
@@ -127,6 +128,34 @@ void kgui_setrow_clock(int32_t hour, int32_t min, bool h12, char *out, size_t ca
  * @return "Jan" to "Dec"; "" for a month out of range.
  */
 const char *kgui_setrow_month(int32_t mon);
+
+/**
+ * @brief Say a time and its day: "10:09, 31 Dec".
+ *
+ * @param t   The local time; its hour, minute, day and month are read.
+ * @param h12 true for "9:05 PM, 31 Dec".
+ * @param out Receives the words.
+ * @param cap Its size.
+ */
+void kgui_setrow_when(struct tm const *t, bool h12, char *out, size_t cap);
+
+/**
+ * @brief The Automatic row's words.
+ *
+ * @param on    A time server sets the clock.
+ * @param known The clock was told the time.
+ * @return "From Wi-Fi", "Needs Wi-Fi" while nothing has told it, or "Off".
+ */
+const char *kgui_setrow_auto(bool on, bool known);
+
+/**
+ * @brief Whether the Time page offers to set the clock by hand.
+ *
+ * @param on    A time server sets the clock.
+ * @param known The clock was told the time.
+ * @return true while no server sets it, or none has yet.
+ */
+bool kgui_setrow_by_hand(bool on, bool known);
 
 #ifdef __cplusplus
 }

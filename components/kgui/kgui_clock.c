@@ -192,6 +192,21 @@ bool kgui_clock_step(struct tm *t, kgui_clock_field_t field, int8_t dir)
     return moved;
 }
 
+kgui_clock_field_t kgui_clock_field_beside(kgui_clock_field_t field, int8_t dir)
+{
+    static const kgui_clock_field_t ROUND[] = {
+        KGUI_CLOCK_HOUR, KGUI_CLOCK_MINUTE, KGUI_CLOCK_DAY, KGUI_CLOCK_MONTH, KGUI_CLOCK_YEAR,
+    };
+    size_t const parts = sizeof(ROUND) / sizeof(ROUND[0]);
+    size_t       to    = (size_t)field + 1U;
+
+    if ( 0 > dir )
+    {
+        to = ((size_t)field + parts) - 1U;
+    }
+    return ROUND[to % parts];
+}
+
 bool kgui_clock_utc_of(struct tm const *local, int64_t *utc_s)
 {
     struct tm t;

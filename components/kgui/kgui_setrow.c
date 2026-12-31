@@ -7,6 +7,7 @@
 
 #include <stdio.h>
 
+#define SETROW_CLOCK_MAX 16U  /**< The longest time of day and its end. */
 #define SETROW_MONTHS  12  /**< Months in a year. */
 #define SETROW_NOON    12  /**< The hour a clock of twelve hours starts again at. */
 
@@ -217,4 +218,36 @@ const char *kgui_setrow_month(int32_t mon)
         name = MONTHS[mon];
     }
     return name;
+}
+
+void kgui_setrow_when(struct tm const *t, bool h12, char *out, size_t cap)
+{
+    char at[SETROW_CLOCK_MAX];
+
+    kgui_setrow_clock((int32_t)t->tm_hour, (int32_t)t->tm_min, h12, at, sizeof(at));
+    (void)snprintf(out, cap, "%s, %d %s", at, t->tm_mday, kgui_setrow_month((int32_t)t->tm_mon));
+}
+
+const char *kgui_setrow_auto(bool on, bool known)
+{
+    const char *words = "Off";
+
+    if ( on && known )
+    {
+        words = "From Wi-Fi";
+    }
+    else if ( on )
+    {
+        words = "Needs Wi-Fi";
+    }
+    else
+    {
+        /* Nobody sets it but a person. */
+    }
+    return words;
+}
+
+bool kgui_setrow_by_hand(bool on, bool known)
+{
+    return (!on) || (!known);
 }

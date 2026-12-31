@@ -77,6 +77,16 @@ uint8_t kgui_clock_month_days(int32_t year, int32_t mon);
 bool kgui_clock_step(struct tm *t, kgui_clock_field_t field, int8_t dir);
 
 /**
+ * @brief The part beside another, as the page that sets the clock shows them:
+ *        the hour, the minute, the day, the month and the year.
+ *
+ * @param field The part.
+ * @param dir   -1 for the one before, anything else for the one after.
+ * @return Its neighbour, round past either end.
+ */
+kgui_clock_field_t kgui_clock_field_beside(kgui_clock_field_t field, int8_t dir);
+
+/**
  * @brief The UTC second a local time names, in the zone in force.
  *
  * mktime() decides summer time (tm_isdst -1), so a reading inside a spring

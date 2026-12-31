@@ -58,7 +58,8 @@
 #include "kdrv_c5.h"       /* the oldest kode_c5 this firmware works with */
 #include "kgui_span_label.h"  /* a length of time's English words, and the step round a setting's */
 #include "kgui_choice.h"   /* where a page of choices stands and which rows it shows */
-#include "kgui_clock.h"    /* the Time page: its zones, the step of each row, what the face asks for */
+#include "kgui_clock.h"    /* the clock's pages: the zones, the step of each part, what the face asks for */
+#include "kgui_clockset.h" /* the page that sets the time and the date */
 #include "kgui_keyboard.h" /* the keypad card: a password or a hidden name, by multitap */
 #include "kgui_screens.h" /* this component's own screens and subjects */
 #include "kgui_motion.h"   /* the launcher's rail and motions: Step, Glide, Rubber, Slide */
@@ -278,6 +279,7 @@ typedef enum {
     GUI_SHEET_SLEEP,      /* when it sleeps, when it turns off and what keeps it awake */
     GUI_SHEET_PINS,       /* the header's 3.3 V and 5 V */
     GUI_SHEET_TIME,
+    GUI_SHEET_CLOCK,      /* the time and the date, set by hand */
     GUI_SHEET_AUTOLOCK,
     GUI_SHEET_CHOICE,     /* one value of a setting, among all it can have */
     GUI_SHEET_DETAILS,
@@ -314,7 +316,7 @@ static const char *gui_sheet_kind_name(GuiSheet kind)
 {
     static const char *const NAMES[] = {
         "none", "wifi", "ble", "screen", "bat", "about", "more", "sleep",
-        "pins", "time", "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
+        "pins", "time", "clock", "autolock", "choice", "details", "opening", "failure", "poweroff", "pairing",
         "selftest", "kody", "keypad", "stopped", "battery", "remove", "removing",
         "reset", "resetting", "update", "forget", "fault"
     };
@@ -431,6 +433,7 @@ static bool gui_sheet_is_page(GuiSheet kind)
         case GUI_SHEET_SLEEP:
         case GUI_SHEET_PINS:
         case GUI_SHEET_TIME:
+        case GUI_SHEET_CLOCK:
         case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
         case GUI_SHEET_TEST:
@@ -1504,13 +1507,10 @@ typedef enum {
 #define GUI_TAG_MORE_PINS     79U   /* More's Pins row                      */
 #define GUI_TAG_TIME_ZONE     90U   /* Time: the zone, opens its list       */
 #define GUI_ZONE_OPEN_AT      10U   /* where the zones open with none chosen: Madrid's row */
-#define GUI_TAG_TIME_HOUR     91U   /* Time: the hour, stepped              */
-#define GUI_TAG_TIME_MIN      92U   /* Time: the minute, stepped            */
-#define GUI_TAG_TIME_DAY      93U   /* Time: the day, stepped               */
-#define GUI_TAG_TIME_MONTH    94U   /* Time: the month, stepped             */
-#define GUI_TAG_TIME_YEAR     95U   /* Time: the year, stepped              */
+#define GUI_TAG_TIME_SET      91U   /* Time: the time and the date, open their page */
+#define GUI_TAG_TIME_H12      92U   /* Time: the clock of twelve hours, a switch */
 #define GUI_TAG_TIME_AUTO     96U   /* Time: set automatically, a switch    */
-#define GUI_TIME_VALUE_MAX    12U   /* the words under a row of Time        */
+#define GUI_TIME_VALUE_MAX    24U   /* the words under a row of Time        */
 #define GUI_TIME_NOON         12    /* the hour a clock never told starts from */
 #define GUI_US_PER_S          1000000ULL /* microseconds in a second        */
 #define GUI_MORE_VALUE_MAX    48U   /* the words under a row of More        */
@@ -1590,6 +1590,8 @@ static const GuiListPage s_list_pages[] = {
       "Settings" },
     { GUI_SHEET_TIME,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_TIME,
       "Settings" },
+    { GUI_SHEET_CLOCK,    GUI_SHEET_TIME,   (uint16_t)GUI_TAG_TIME_SET,
+      "Time" },
     { GUI_SHEET_SLEEP,    GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_SLEEP,
       "Settings" },
     { GUI_SHEET_PINS,     GUI_SHEET_MORE,   (uint16_t)GUI_TAG_MORE_PINS,
@@ -2615,6 +2617,15 @@ typedef struct {
                                       *   while the time is unknown
                                       *   (gui_time_fill(), gui_more_fill(),
                                       *   gui_time_follow()).                */
+    struct tm          clock_draft; /**< The reading on the page that sets
+                                      *   the clock; the clock itself runs on
+                                      *   untouched until Save.              */
+    kgui_clock_field_t clock_part;  /**< The part of it that is picked.      */
+    bool               clock_moved; /**< The person changed it.              */
+    int8_t             clock_dir;   /**< Up or down held on that page: 1, -1,
+                                      *   or 0.                              */
+    uint8_t            clock_reps;  /**< Steps the hold has repeated.        */
+    uint32_t           clock_ms;    /**< When the button went down.          */
     uint8_t   off_no;               /**< Why the last request to turn off was refused (kgui_off_no_t). */
     uint8_t   off_mode;             /**< The red arc: GUI_OFF_IDLE, _FILL or
                                       *   _EMPTY (gui_off_arc_tick()).      */
@@ -2646,7 +2657,7 @@ typedef struct {
                              *   (gui_zone_migrate()). */
     bool      time_auto;    /**< `time_auto` as AO_Net last answered: a
                              *   time server sets the clock, and the Time
-                             *   page hides the rows that set it by hand
+                             *   page hides the row that sets it by hand
                              *   (gui_time_auto_answer()). On until the
                              *   boot's read answers, as the setting is. */
 
@@ -3069,6 +3080,7 @@ typedef struct {
     bool     zone_heard;     /**< AO_Boot has said what zone is on, and whether chosen. */
     bool     zone_stored;    /**< Somebody chose the zone. */
     bool     prompt_open;    /**< A pill on the face asks for a page: it may rise over it. */
+    bool     prompt_sub;     /**< Over the face, a page of the Time page's opened from it, and goes back to it. */
     int32_t  page_scroll[3]; /**< Where each page stood when a deeper one opened. */
     uint8_t  page_scroll_n;  /**< How many are kept. */
     kgui_haptic_level_t haptic_pref; /**< What the Vibration row chose; the volume's stops may ask otherwise. */
@@ -3488,7 +3500,12 @@ static void gui_more_fill(Gui * const me);
 static void gui_time_fill(Gui * const me);
 static void gui_time_follow(Gui * const me);
 static void gui_time_now(Gui const * const me, struct tm *t);
-static void gui_time_words(struct tm const *t, kgui_clock_field_t field, char *out, size_t cap);
+static void gui_clock_fill(Gui * const me);
+static void gui_clock_step(Gui * const me, int8_t dir, bool again);
+static void gui_clock_save(Gui * const me);
+static void gui_clock_pad(Gui * const me, kdrv_button_t b, bool pressed);
+static void gui_clock_hold_tick(Gui * const me);
+static void gui_clock_h12_set(Gui * const me, bool h12);
 static void gui_time_set(Gui * const me, int64_t when);
 static bool gui_time_auto_send(bool set, bool on);
 static void gui_time_auto_answer(Gui * const me, KodeConfigAnsEvt const * const a);
@@ -3868,6 +3885,7 @@ static uint32_t gui_now_us(void);
 static void gui_press_time(Gui * const me, bool pressed);
 static void gui_pass_measure(Gui * const me, uint32_t t0, bool drew);
 static bool gui_local_tm(Gui const * const me, struct tm *out);
+static bool gui_local_tm_of(uint64_t secs, struct tm *out);
 static bool gui_hint_over_title(void);
 static uint32_t gui_face_minute(struct tm const *t);
 static void gui_face_time_paint(Gui * const me);
@@ -16327,6 +16345,7 @@ static bool gui_test_sheet_given_back(GuiSheet kind)
         case GUI_SHEET_SLEEP:
         case GUI_SHEET_PINS:
         case GUI_SHEET_TIME:
+        case GUI_SHEET_CLOCK:
         case GUI_SHEET_AUTOLOCK:
         case GUI_SHEET_CHOICE:
         case GUI_SHEET_WIFI:
@@ -19160,7 +19179,8 @@ static void gui_bot_track(Gui * const me, ButtonEvt const * const b)
  * marked; the release finds nothing armed. Asked where a button is routed on
  * every screen that has a ring - Apps, the settings screen, the cards and
  * pages over them - and not on the face, which has none. The bottom button
- * is never held back: it goes back, whatever the rings do.
+ * is never held back: it goes back, whatever the rings do. Nor is any on the
+ * page that sets the clock, whose picked part shows for a finger too.
  *
  * @param me      The AO.
  * @param b       Which button.
@@ -19169,7 +19189,8 @@ static void gui_bot_track(Gui * const me, ButtonEvt const * const b)
  */
 static bool gui_ring_hidden_press(Gui const * const me, kdrv_button_t b, bool pressed)
 {
-    bool const spent = me->ring_woke && pressed && (KDRV_BTN_BOT != b);
+    bool const spent = me->ring_woke && pressed && (KDRV_BTN_BOT != b)
+                       && (GUI_SHEET_CLOCK != me->sheet);
 
     if ( spent )
     {
@@ -20435,6 +20456,11 @@ static void gui_sheet_clear(Gui * const me)
         gui_kbd_secret(me, false);
 #endif
     }
+    /* The page that sets the clock stands on the card the same way. */
+    if ( GUI_SHEET_CLOCK != me->sheet )
+    {
+        kgui_clockset_close();
+    }
     /* And the details' pages, the same way: they stand on the card until
      * another kind is written over it. The three kinds that use them keep
      * them. */
@@ -21156,6 +21182,7 @@ static void gui_page_title_show(Gui * const me)
         case GUI_SHEET_BLE:   { title = "Bluetooth"; break; }
         case GUI_SHEET_BAT:   { title = "Battery";   break; }
         case GUI_SHEET_TIME:  { title = "Time";      break; }
+        case GUI_SHEET_CLOCK: { title = "Time & date"; break; }
         case GUI_SHEET_SLEEP: { title = "Sleep";     break; }
         case GUI_SHEET_PINS:  { title = "Pins";      break; }
         case GUI_SHEET_ABOUT: { title = "About";     break; }
@@ -23489,6 +23516,10 @@ static void gui_sheet_fill(Gui * const me)
         }
         case GUI_SHEET_TIME: {
             gui_time_fill(me);
+            break;
+        }
+        case GUI_SHEET_CLOCK: {
+            gui_clock_fill(me);
             break;
         }
         case GUI_SHEET_TEST: {
@@ -28810,78 +28841,59 @@ static void gui_more_fill(Gui * const me)
 }
 
 /**
- * @brief The rows of the Time page that step a part of the local time, in
- *        the page's order under the Time zone row.
- */
-typedef struct {
-    uint16_t           tag;    /**< The row's tag.                 */
-    kgui_clock_field_t field;  /**< The part of the time it steps. */
-    const char        *name;   /**< The row's name.                */
-} GuiTimeRow;
-
-/** @brief The hour and the minute, then the date. */
-static const GuiTimeRow s_time_rows[] = {
-    { (uint16_t)GUI_TAG_TIME_HOUR,  KGUI_CLOCK_HOUR,   "Hour"   },
-    { (uint16_t)GUI_TAG_TIME_MIN,   KGUI_CLOCK_MINUTE, "Minute" },
-    { (uint16_t)GUI_TAG_TIME_DAY,   KGUI_CLOCK_DAY,    "Day"    },
-    { (uint16_t)GUI_TAG_TIME_MONTH, KGUI_CLOCK_MONTH,  "Month"  },
-    { (uint16_t)GUI_TAG_TIME_YEAR,  KGUI_CLOCK_YEAR,   "Year"   },
-};
-
-/** @brief How many rows s_time_rows holds. */
-#define GUI_TIME_ROWS  (sizeof(s_time_rows) / sizeof(s_time_rows[0]))
-
-/**
  * @brief The Time page: whether a time server sets the clock, the zone, the
- *        hour and the minute, the day, the month and the year, each changing
- *        where it stands.
+ *        time and the date set by hand, and the clock's twelve hours.
  *
- * The switch is AO_Net's `time_auto`, in a build that has it. The five rows
- * show whichever way it stands; one pressed while it is on turns it off
- * first, since the network's next answer would undo the row's work
- * (gui_time_act()). A tap, the top button or right is one more, left is one
- * less. The zone comes before the five because it decides what they read.
- * The same page opens from Settings and from the face's yellow pill.
+ * The first switch is AO_Net's `time_auto`, in a build that has it. The row
+ * that opens the page to set the clock is there while no server does it, or
+ * none has yet (kgui_setrow_by_hand()). The same page opens from Settings and
+ * from the face's yellow pill.
  *
  * @param me The AO.
  */
 static void gui_time_fill(Gui * const me)
 {
     bool const auto_row = (kode_config_find(GUI_TIME_AUTO_KEY) != NULL);
+    bool const automatic = auto_row && me->time_auto;
     struct tm  t;
-    char       line[GUI_TIME_VALUE_MAX];
+    bool const known = gui_local_tm(me, &t);
+    const char *h12 = "Off";
+    char        line[GUI_TIME_VALUE_MAX];
 
     gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Time", "");
     me->time_shown = gui_time_minute(me);
     if ( auto_row )
     {
-        const char *how = "Off";
-
-        if ( me->time_auto )
-        {
-            how = "From Wi-Fi";
-        }
-        gui_screen_row(me, (uint16_t)GUI_TAG_TIME_AUTO, "Automatic", how,
-                       me->time_auto, true, &kui_glyph_wifi_30);
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_TIME_AUTO, "Automatic",
+                           kgui_setrow_auto(automatic, known), &kui_glyph_wifi_30,
+                           KGUI_PAGEROW_SWITCH, automatic);
     }
     (void)gui_page_row(me, (uint16_t)GUI_TAG_TIME_ZONE, "Time zone",
                        kgui_clock_zone_label(me->zone), &kui_glyph_watch_30,
                        KGUI_PAGEROW_OPEN, false);
-    gui_time_now(me, &t);
-    for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
+    if ( kgui_setrow_by_hand(automatic, known) )
     {
-        gui_time_words(&t, s_time_rows[i].field, line, sizeof(line));
-        gui_screen_row(me, s_time_rows[i].tag, s_time_rows[i].name, line, false, false,
-                       &kui_glyph_clock_30);
+        (void)snprintf(line, sizeof(line), "Not set");
+        if ( known )
+        {
+            kgui_setrow_when(&t, me->clock_12h, line, sizeof(line));
+        }
+        (void)gui_page_row(me, (uint16_t)GUI_TAG_TIME_SET, "Time & date", line,
+                           &kui_glyph_clock_30, KGUI_PAGEROW_OPEN, false);
     }
+    if ( me->clock_12h )
+    {
+        h12 = "On";
+    }
+    (void)gui_page_row(me, (uint16_t)GUI_TAG_TIME_H12, "12-hour time", h12,
+                       &kui_glyph_clock_30, KGUI_PAGEROW_SWITCH, me->clock_12h);
 }
 
 /**
- * @brief The local time the Time page reads and steps from.
+ * @brief The local time the page that sets the clock starts from.
  *
  * While the clock was never told the time it is the day this image was
- * built, at noon: the rows show it, and the first press steps from what
- * they show.
+ * built, at noon.
  *
  * @param me The AO.
  * @param t  Receives the local time.
@@ -28924,56 +28936,6 @@ static void gui_time_now(Gui const * const me, struct tm *t)
 }
 
 /**
- * @brief What one row of the Time page shows for @p t.
- *
- * The hour and the minute with two figures, in 24 hours whatever the face
- * shows; the day as a person writes it; the month by its English name; the
- * year whole.
- *
- * @param t     The local time.
- * @param field The row.
- * @param out   Receives the words.
- * @param cap   Its size.
- */
-static void gui_time_words(struct tm const *t, kgui_clock_field_t field, char *out, size_t cap)
-{
-    static const char *const MONTHS[KGUI_CLOCK_MONTHS] = {
-        "January", "February", "March", "April", "May", "June", "July",
-        "August", "September", "October", "November", "December",
-    };
-
-    switch ( field )
-    {
-        case KGUI_CLOCK_HOUR: {
-            (void)snprintf(out, cap, "%02d", t->tm_hour);
-            break;
-        }
-        case KGUI_CLOCK_MINUTE: {
-            (void)snprintf(out, cap, "%02d", t->tm_min);
-            break;
-        }
-        case KGUI_CLOCK_DAY: {
-            (void)snprintf(out, cap, "%d", t->tm_mday);
-            break;
-        }
-        case KGUI_CLOCK_MONTH: {
-            const char *name = "";
-
-            if ( (0 <= t->tm_mon) && (KGUI_CLOCK_MONTHS > t->tm_mon) )
-            {
-                name = MONTHS[t->tm_mon];
-            }
-            (void)snprintf(out, cap, "%s", name);
-            break;
-        }
-        default: {
-            (void)snprintf(out, cap, "%d", t->tm_year + KGUI_CLOCK_TM_YEAR0);
-            break;
-        }
-    }
-}
-
-/**
  * @brief Read the clock as the Time page and the rail's Time row number it.
  *
  * @param me The AO.
@@ -29000,10 +28962,10 @@ static uint32_t gui_time_minute(Gui const * const me)
  * Asked on every tick of the sheet, like the face's paint
  * (gui_face_time_paint()), and it does nothing until the minute the rows
  * read differs from the clock's: the minute rolling over, a `time set`, a
- * time server's answer, a new zone or the clock becoming unknown. Under the
- * Time page the five values are rewritten in place, those it shows; under the
- * rail the Time row's value is. Never rebuilt, so a finger on a row and the
- * ring stay where they are.
+ * time server's answer, a new zone or the clock becoming unknown. The value
+ * of the row that says the time is rewritten in place, so a finger on a row
+ * and the ring stay where they are. The Time page is built again when the
+ * clock becomes known or unknown, which changes the rows it has.
  *
  * @param me The AO.
  */
@@ -29012,8 +28974,9 @@ static void gui_time_follow(Gui * const me)
     struct tm t;
     char      line[GUI_MORE_VALUE_MAX];
     uint32_t const minute = gui_time_minute(me);
+    uint32_t const was    = me->time_shown;
 
-    if ( minute == me->time_shown )
+    if ( minute == was )
     {
         return;
     }
@@ -29023,98 +28986,312 @@ static void gui_time_follow(Gui * const me)
         gui_more_value(me, (uint8_t)GUI_MORE_TIME, line, sizeof(line));
         gui_sheet_row_sub(me, gui_sheet_find(me, (uint16_t)GUI_TAG_MORE_TIME), line);
     }
+    else if ( ((0U == was) != (0U == minute)) || !gui_local_tm(me, &t) )
+    {
+        gui_sheet_refill(me);
+    }
     else
     {
-        gui_time_now(me, &t);
-        for ( size_t i = 0U; GUI_TIME_ROWS > i; ++i )
-        {
-            gui_time_words(&t, s_time_rows[i].field, line, sizeof(line));
-            gui_sheet_row_sub(me, gui_sheet_find(me, s_time_rows[i].tag), line);
-        }
+        kgui_setrow_when(&t, me->clock_12h, line, sizeof(line));
+        gui_sheet_row_sub(me, gui_sheet_find(me, (uint16_t)GUI_TAG_TIME_SET), line);
     }
 }
 
 /**
- * @brief Step one row of the Time page and set the clock with it.
+ * @brief Act on one row of the Time page.
  *
- * The switch is AO_Net's to change, and the page fills again on its answer
- * (gui_time_auto_answer()); the zone opens its list (gui_zone_open());
- * every other row steps its part of the local time where it stands
- * (kgui_clock_step_to()) and sets the clock to it, asking AO_Net first to
- * stop setting it while `time_auto` is on. Like the Screen rows, a press
- * clicks after the change, and one that changes nothing - a year at either
- * end, a time the clock would not count as known, a setting its owner is not
- * asked for - thuds.
+ * The first switch is AO_Net's to change, and the page fills again on its
+ * answer (gui_time_auto_answer()); the zone opens its list (gui_zone_open())
+ * and the time its page. Left and right have nothing to step here.
  *
  * @param me   The AO.
  * @param tag  The row.
- * @param step Left is less; a tap and right are more.
+ * @param step 0 for the top button and a tap.
  */
 static void gui_time_act(Gui * const me, uint16_t tag, int8_t step)
 {
-    struct tm t;
-    int64_t   when = 0;
-    size_t    i    = 0U;
-
-    if ( (uint16_t)GUI_TAG_TIME_AUTO == tag )
+    if ( 0 != step )
     {
-        if ( gui_time_auto_send(true, !me->time_auto) )
-        {
-            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
-        }
-        else
-        {
-            KLOG_W(TAG, "time: AO_Net is busy; time_auto is not asked");
-            (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-        }
         return;
     }
-    if ( (uint16_t)GUI_TAG_TIME_ZONE == tag )
+    switch ( tag )
     {
-        /* A door: left and right have nothing to step. */
-        if ( 0 == step )
-        {
+        case GUI_TAG_TIME_AUTO: {
+            if ( gui_time_auto_send(true, !me->time_auto) )
+            {
+                (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+            }
+            else
+            {
+                KLOG_W(TAG, "time: AO_Net is busy; time_auto is not asked");
+                (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+            }
+            break;
+        }
+        case GUI_TAG_TIME_ZONE: {
             (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
             gui_zone_open(me);
+            break;
         }
-        return;
+        case GUI_TAG_TIME_SET: {
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+            gui_time_now(me, &me->clock_draft);
+            me->clock_draft.tm_sec = 0;
+            me->clock_part  = KGUI_CLOCK_HOUR;
+            me->clock_moved = false;
+            me->clock_dir   = 0;
+            gui_sheet_open_kind(me, GUI_SHEET_CLOCK);
+            break;
+        }
+        case GUI_TAG_TIME_H12: {
+            (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+            gui_clock_h12_set(me, !me->clock_12h);
+            break;
+        }
+        default: {
+            /* No other row is this page's. */
+            break;
+        }
     }
-    while ( (GUI_TIME_ROWS > i) && (s_time_rows[i].tag != tag) )
-    {
-        ++i;
-    }
-    if ( GUI_TIME_ROWS <= i )
-    {
-        return;
-    }
-    gui_time_now(me, &t);
-    t.tm_sec = 0;
-    if ( !kgui_clock_step_to(&t, s_time_rows[i].field, step, &when) )
-    {
-        KLOG_D(TAG, "time: %s stays where it is", s_time_rows[i].name);
-        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-        return;
-    }
-    /* The network's next answer would undo a time set while it sets it. */
-    if ( me->time_auto && (kode_config_find(GUI_TIME_AUTO_KEY) != NULL)
-         && !gui_time_auto_send(true, false) )
-    {
-        KLOG_W(TAG, "time: AO_Net is busy; time_auto is not turned off, so %s stays",
-               s_time_rows[i].name);
-        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
-        return;
-    }
-    gui_time_set(me, when);
-    (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
-    gui_sheet_refill(me);
 }
 
 /**
- * @brief Set the clock by hand, from the Time page.
+ * @brief A finger on the page that sets the clock.
+ *
+ * Called from LVGL's callbacks of the control. A part is picked, less and more
+ * step it, and Save keeps it. A press that travelled is no tap, and one that
+ * is travelling repeats nothing.
+ *
+ * @param ctl  The control.
+ * @param held The finger stays on it and it repeats.
+ */
+static void gui_clock_tapped(kgui_clockset_ctl_t ctl, bool held)
+{
+    Gui * const me = &l_gui;
+    bool        ok;
+
+    if ( held )
+    {
+        ok = (KUI_GESTURE_PENDING == me->gest.state);
+    }
+    else
+    {
+        ok = gui_click_is_tap("the clock's page");
+    }
+    if ( (!ok) || (GUI_SHEET_CLOCK != me->sheet) )
+    {
+        return;
+    }
+    switch ( ctl )
+    {
+        case KGUI_CLOCKSET_LESS: {
+            gui_clock_step(me, -1, held);
+            break;
+        }
+        case KGUI_CLOCKSET_MORE: {
+            gui_clock_step(me, 1, held);
+            break;
+        }
+        case KGUI_CLOCKSET_SAVE: {
+            gui_clock_save(me);
+            break;
+        }
+        case KGUI_CLOCKSET_HOUR:
+        case KGUI_CLOCKSET_MINUTE:
+        case KGUI_CLOCKSET_DAY:
+        case KGUI_CLOCKSET_MONTH:
+        case KGUI_CLOCKSET_YEAR: {
+            /* The parts are numbered as the clock numbers them. */
+            me->clock_part = (kgui_clock_field_t)ctl;
+            (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
+            kgui_clockset_show(&me->clock_draft, me->clock_part);
+            break;
+        }
+        default: {
+            break;
+        }
+    }
+}
+
+/**
+ * @brief The page that sets the time and the date.
+ *
+ * It shows a reading of its own, in 24 hours whatever the face shows: the
+ * clock changes on Save and not before.
+ *
+ * @param me The AO.
+ */
+static void gui_clock_fill(Gui * const me)
+{
+    gui_sheet_header(me, NULL, KUI_COLOR_TEXT, "Time & date", "");
+    lv_obj_set_hidden(me->sheet_body, true);
+    if ( kgui_clockset_open(me->sheet_card, &gui_clock_tapped) )
+    {
+        kgui_clockset_show(&me->clock_draft, me->clock_part);
+        if ( NULL != me->page_title )
+        {
+            lv_obj_move_foreground(me->page_title);
+        }
+    }
+    else
+    {
+        KLOG_E(TAG, "no room in LVGL's pool for the clock's page");
+        gui_sheet_close(me);
+    }
+}
+
+/**
+ * @brief Step the part picked on the page that sets the clock.
+ *
+ * The reading is taken back from the UTC second it names, so the page never
+ * shows an hour the zone skips. A press that does nothing - the year at either
+ * end - thuds; a hold that reaches the end stays there in silence.
+ *
+ * @param me    The AO.
+ * @param dir   -1 for one less, 1 for one more.
+ * @param again The step repeats a hold.
+ */
+static void gui_clock_step(Gui * const me, int8_t dir, bool again)
+{
+    int64_t when = 0;
+
+    if ( kgui_clock_step_to(&me->clock_draft, me->clock_part, dir, &when)
+         && gui_local_tm_of((uint64_t)when, &me->clock_draft) )
+    {
+        me->clock_moved = true;
+        kgui_clockset_show(&me->clock_draft, me->clock_part);
+        (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
+    }
+    else if ( !again )
+    {
+        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+    }
+    else
+    {
+        /* The end of the years, held. */
+    }
+}
+
+/**
+ * @brief Set the clock to what its page shows, and go back to Time.
+ *
+ * AO_Net is asked first to stop setting it, since its next answer would undo
+ * this one. A clock that runs and a reading nobody changed leave the clock as
+ * it is, seconds and all.
+ *
+ * @param me The AO.
+ */
+static void gui_clock_save(Gui * const me)
+{
+    int64_t when = 0;
+    bool    done = khal_time_wall_known() && !me->clock_moved;
+
+    if ( (!done) && kgui_clock_utc_of(&me->clock_draft, &when) )
+    {
+        done = (!me->time_auto) || (kode_config_find(GUI_TIME_AUTO_KEY) == NULL)
+               || gui_time_auto_send(true, false);
+        if ( done )
+        {
+            gui_time_set(me, when);
+        }
+        else
+        {
+            KLOG_W(TAG, "time: AO_Net is busy; time_auto is not turned off, so nothing is set");
+        }
+    }
+    if ( done )
+    {
+        (void)kgui_haptic_play(KGUI_HAPTIC_CLICK);
+        gui_sheet_close(me);
+    }
+    else
+    {
+        (void)kgui_haptic_play(KGUI_HAPTIC_THUD);
+    }
+}
+
+/**
+ * @brief The pad on the page that sets the clock: left and right pick a part,
+ *        up and down step it, and go on stepping it while they are held.
+ *
+ * @param me      The AO.
+ * @param b       The button.
+ * @param pressed Which edge.
+ */
+static void gui_clock_pad(Gui * const me, kdrv_button_t b, bool pressed)
+{
+    int8_t dir = 0;
+
+    if ( KDRV_BTN_UP == b )
+    {
+        dir = 1;
+    }
+    else if ( KDRV_BTN_DOWN == b )
+    {
+        dir = -1;
+    }
+    else
+    {
+        /* It steps nothing. */
+    }
+    me->clock_dir = 0;
+    if ( pressed && (0 != dir) )
+    {
+        me->clock_dir  = dir;
+        me->clock_reps = 0U;
+        me->clock_ms   = khal_time_ms();
+        gui_clock_step(me, dir, false);
+    }
+    else if ( pressed )
+    {
+        dir = 1;
+        if ( KDRV_BTN_LEFT == b )
+        {
+            dir = -1;
+        }
+        me->clock_part = kgui_clock_field_beside(me->clock_part, dir);
+        (void)kgui_haptic_play(KGUI_HAPTIC_STEP);
+        kgui_clockset_show(&me->clock_draft, me->clock_part);
+    }
+    else
+    {
+        /* A release ends the hold, which it has. */
+    }
+}
+
+/**
+ * @brief Go on stepping while up or down is held on the page that sets the
+ *        clock, at the pace of the pad's other holds.
+ *
+ * @param me The AO.
+ */
+static void gui_clock_hold_tick(Gui * const me)
+{
+    uint32_t const held = khal_time_ms() - me->clock_ms;
+
+    if ( (0 != me->clock_dir)
+         && (held >= (KGUI_PAD_HOLD_MS + ((uint32_t)me->clock_reps * KGUI_PAD_REPEAT_MS))) )
+    {
+        if ( UINT8_MAX > me->clock_reps )
+        {
+            ++me->clock_reps;
+        }
+        else
+        {
+            /* The count starts again from here at the same pace. */
+            me->clock_ms   = khal_time_ms() - KGUI_PAD_HOLD_MS;
+            me->clock_reps = 1U;
+        }
+        gui_clock_step(me, me->clock_dir, true);
+    }
+}
+
+/**
+ * @brief Set the clock by hand, from its page.
  *
  * The clock is told a person set it (kdrv_clocks_wall_note_set()). A board
  * with no zone chosen stores the one the page shows: whoever sets the time
- * by hand sets it in that zone, which is the row above the five, so the face
+ * by hand sets it in that zone, which the Time page says, so the face
  * asks nothing more.
  *
  * @param me   The AO.
@@ -29180,7 +29357,7 @@ static const char *gui_zone_name(Gui const * const me, uint8_t item)
 /**
  * @brief The time it is in one row of the Time zone list.
  *
- * In 24 hours, as the Time page's rows.
+ * In twelve hours or in 24, as the face.
  *
  * @param me   The AO.
  * @param item The row's place.
@@ -29193,7 +29370,6 @@ static bool gui_zone_value(Gui const * const me, uint8_t item, char *out, size_t
     int32_t minute = 0;
     bool    known  = khal_time_wall_known();
 
-    (void)me;
     if ( known )
     {
         known = kgui_clock_zone_minute(kgui_clock_zone_tz(item),
@@ -29201,8 +29377,8 @@ static bool gui_zone_value(Gui const * const me, uint8_t item, char *out, size_t
     }
     if ( known )
     {
-        (void)snprintf(out, cap, "%02d:%02d", (int)(minute / KGUI_CLOCK_MINUTES),
-                       (int)(minute % KGUI_CLOCK_MINUTES));
+        kgui_setrow_clock(minute / KGUI_CLOCK_MINUTES, minute % KGUI_CLOCK_MINUTES,
+                          me->clock_12h, out, cap);
     }
     return known;
 }
@@ -29283,8 +29459,8 @@ static bool gui_time_auto_send(bool set, bool on)
  * @brief Take `time_auto` from an answer on the bus, whoever asked: this AO,
  *        or the console's `config key="time_auto"`.
  *
- * A value that changed fills the Time page again, when it is open: the rows
- * that set the clock by hand come or go with it.
+ * A value that changed fills the Time page again, when it is open: the row
+ * that sets the clock by hand comes or goes with it.
  *
  * @param me The AO.
  * @param a  The answer.
@@ -29645,6 +29821,10 @@ static void gui_sheet_tick(Gui * const me)
             gui_rails_tick(me);
             break;
         }
+        case GUI_SHEET_CLOCK: {
+            gui_clock_hold_tick(me);
+            break;
+        }
         case GUI_SHEET_PINS: {
             gui_rails_tick(me);
             break;
@@ -29864,6 +30044,15 @@ static bool gui_sheet_open_taken(Gui * const me, QEvt const * const e,
     else if ( prompted )
     {
         /* Asked for by the face's yellow pill: over the face, from nowhere. */
+        me->prompt_sub = false;
+        gui_sheet_kind_take(me, kind);
+        taken = true;
+    }
+    else if ( over_face && (NULL != list) && (GUI_SHEET_TIME == me->sheet)
+              && (GUI_SHEET_TIME == list->page) )
+    {
+        /* The Time page the pill opened leads on, as it does in Settings. */
+        me->prompt_sub = true;
         gui_sheet_kind_take(me, kind);
         taken = true;
     }
@@ -30370,6 +30559,10 @@ static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed)
             gui_kbd_press_focus(me);
         }
 #endif
+        else if ( GUI_SHEET_CLOCK == me->sheet )
+        {
+            gui_clock_save(me);
+        }
         else if ( speaks )
         {
             if ( me->pair_on && ((uint8_t)GUI_PAIR_LEFT == me->pair_focus) )
@@ -30411,6 +30604,11 @@ static void gui_sheet_navigate(Gui * const me, kdrv_button_t b, bool pressed)
         {
             gui_sheet_act(me, me->sheet_sel, 0);
         }
+        return;
+    }
+    if ( GUI_SHEET_CLOCK == me->sheet )
+    {
+        gui_clock_pad(me, b, pressed);
         return;
     }
     if ( !pressed )
@@ -34930,7 +35128,7 @@ static void gui_zone_answer(Gui * const me, KodeConfigAnsEvt const * const a)
  * moved repaints what shows it: the face, whose minute is a local one and so
  * is the hour Kody's scene is picked by (the face's tick wakes him in the new
  * hour's scene, gui_face_kody_tick()); the Time page's zone row in place,
- * whose other rows follow the clock on the page's tick (gui_time_follow()).
+ * whose time follows the clock on the page's tick (gui_time_follow()).
  *
  * @param me The AO.
  * @param a  The answer to a `zone` request.
@@ -35431,9 +35629,35 @@ static void gui_clock_sleep_load(Gui * const me)
 }
 
 /**
+ * @brief Run the clock in twelve hours or in 24, and keep it.
+ *
+ * The one place the setting is written, for the console and for the Time
+ * page's switch alike. The face's time is painted again in the new form, and
+ * so is whichever page says a time.
+ *
+ * @param me  The AO.
+ * @param h12 true for twelve hours.
+ */
+static void gui_clock_h12_set(Gui * const me, bool h12)
+{
+    uint8_t const v = gui_flag_byte(h12);
+
+    me->clock_12h = h12;
+    if ( KODE_OK != khal_nvs_set_u8(GUI_NVS_NAMESPACE, GUI_NVS_KEY_CLOCK, v) )
+    {
+        KLOG_W(TAG, "the store refused kgui/%s; the clock holds until the "
+                    "next reboot", GUI_NVS_KEY_CLOCK);
+    }
+    KLOG_N(TAG, "clock: %s (stored)", s_clock_words[v]);
+    me->face_painted = false;
+    gui_face_time_paint(me);
+    gui_settings_moved(me);
+}
+
+/**
  * @brief Answer `config key="clock"`, setting it first when asked.
  *
- * A set applies at once: the face's time is painted again in the new form.
+ * A set applies at once (gui_clock_h12_set()).
  *
  * @param me The AO.
  * @param r  The request; its value is an index into s_clock_words.
@@ -35444,19 +35668,7 @@ static void gui_clock_config(Gui * const me, KodeConfigReqEvt const * const r)
 
     if ( r->set )
     {
-        me->clock_12h = (0U != r->e);
-        if ( me->clock_12h )
-        {
-            v = 1U;
-        }
-        if ( khal_nvs_set_u8(GUI_NVS_NAMESPACE, GUI_NVS_KEY_CLOCK, v) != KODE_OK )
-        {
-            KLOG_W(TAG, "the store refused kgui/%s; the clock holds until the "
-                        "next reboot", GUI_NVS_KEY_CLOCK);
-        }
-        KLOG_N(TAG, "clock: %s (stored)", s_clock_words[v]);
-        me->face_painted = false;
-        gui_face_time_paint(me);
+        gui_clock_h12_set(me, 0U != r->e);
     }
     uint8_t shown = 0U;
     if ( me->clock_12h )
@@ -35788,7 +36000,7 @@ static void gui_scene_config(Gui * const me, KodeConfigReqEvt const * const r)
 /**
  * @brief A setting changed: whichever page shows settings reads it again.
  *
- * Settings, Sleep and Pins are built again, and a list of choices moves its
+ * Settings, Sleep, Pins and Time are built again, and a list of choices moves its
  * tick where it stands.
  *
  * @param me The AO.
@@ -35796,7 +36008,7 @@ static void gui_scene_config(Gui * const me, KodeConfigReqEvt const * const r)
 static void gui_settings_moved(Gui * const me)
 {
     if ( (GUI_SHEET_MORE == me->sheet) || (GUI_SHEET_SLEEP == me->sheet)
-        || (GUI_SHEET_PINS == me->sheet) )
+        || (GUI_SHEET_PINS == me->sheet) || (GUI_SHEET_TIME == me->sheet) )
     {
         gui_sheet_refill(me);
     }
@@ -42463,9 +42675,10 @@ static void gui_sheet_reopen(Gui * const me)
  * @brief The page a sheet's close turns the card back into.
  *
  * A list of choices is its page's (s_list_pages), wherever a page can stand
- * under it. Over the face none can: the face's yellow pill opens its list
- * from nowhere (gui_face_prompt_open()), so that list has no page to go back
- * to and closes like any other card.
+ * under it. Over the face only the Time page can: what the face's yellow pill
+ * opens comes from nowhere (gui_face_prompt_open()), so it has no page to go
+ * back to and closes like any other card, and what opened from that Time page
+ * goes back to it.
  *
  * @param me   The AO.
  * @param home The screen the sheet stands on.
@@ -42479,6 +42692,18 @@ static const GuiListPage *gui_sheet_back_page(Gui const * const me,
     if ( Q_STATE_CAST(&Gui_awake) != home )
     {
         list = gui_sheet_list_page(me, me->sheet);
+    }
+    else if ( me->prompt_sub )
+    {
+        list = gui_sheet_list_page(me, me->sheet);
+        if ( (NULL != list) && (GUI_SHEET_TIME != list->page) )
+        {
+            list = NULL;
+        }
+    }
+    else
+    {
+        /* Over the face, from nowhere. */
     }
     return list;
 }

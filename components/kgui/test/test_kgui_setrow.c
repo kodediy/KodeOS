@@ -138,6 +138,31 @@ void test_the_months(void)
     TEST_ASSERT_EQUAL_STRING("", kgui_setrow_month(-1));
 }
 
+void test_a_time_and_its_day(void)
+{
+    struct tm t = { .tm_hour = 10, .tm_min = 9, .tm_mday = 31, .tm_mon = 11, .tm_year = 126 };
+    char      out[24];
+
+    kgui_setrow_when(&t, false, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("10:09, 31 Dec", out);
+    t.tm_hour = 21;
+    t.tm_mday = 1;
+    kgui_setrow_when(&t, true, out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("9:09 PM, 1 Dec", out);
+}
+
+void test_who_sets_the_clock(void)
+{
+    TEST_ASSERT_EQUAL_STRING("From Wi-Fi", kgui_setrow_auto(true, true));
+    TEST_ASSERT_EQUAL_STRING("Needs Wi-Fi", kgui_setrow_auto(true, false));
+    TEST_ASSERT_EQUAL_STRING("Off", kgui_setrow_auto(false, true));
+    TEST_ASSERT_EQUAL_STRING("Off", kgui_setrow_auto(false, false));
+    TEST_ASSERT_FALSE(kgui_setrow_by_hand(true, true));
+    TEST_ASSERT_TRUE(kgui_setrow_by_hand(true, false));
+    TEST_ASSERT_TRUE(kgui_setrow_by_hand(false, true));
+    TEST_ASSERT_TRUE(kgui_setrow_by_hand(false, false));
+}
+
 void test_the_words_fit_their_rows(void)
 {
     TEST_ASSERT_LESS_OR_EQUAL_INT32(ROOM_ARROW, kgui_text_px(&kui_font_body, "Not responding"));
@@ -164,6 +189,8 @@ int main(void)
     RUN_TEST(test_a_switch_that_failed_names_its_supply);
     RUN_TEST(test_a_time_in_both_forms);
     RUN_TEST(test_the_months);
+    RUN_TEST(test_a_time_and_its_day);
+    RUN_TEST(test_who_sets_the_clock);
     RUN_TEST(test_the_words_fit_their_rows);
     return UNITY_END();
 }
