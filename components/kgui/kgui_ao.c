@@ -30906,7 +30906,13 @@ static void gui_about_fill(Gui * const me)
     gui_sheet_header(me, NULL, KUI_COLOR_OFF, "About", "");
     if ( me->c5_old )
     {
-        if ( me->wifi_linked )
+        if ( (uint8_t)KGUI_C5UP_NONE == me->c5_stage )
+        {
+            /* The service was asked and this boot installs nothing. */
+            (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_READ, "Wi-Fi update",
+                               "Not available yet", &kui_glyph_wifi_30, KGUI_PAGEROW_READ, false);
+        }
+        else if ( me->wifi_linked )
         {
             /* The network is there: the update comes by itself. */
             (void)gui_page_row(me, (uint16_t)GUI_TAG_ABOUT_READ, "Wi-Fi update", "On its way",
