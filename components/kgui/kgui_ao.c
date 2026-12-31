@@ -17268,8 +17268,8 @@ static void gui_show_display_intro(void)
  * screen, the pairing card coming up, a rescan under the list. Silent, and
  * safe to call when nothing is armed.
  *
- * The pad's hold-to-repeat ends here too, and for the same reason it was
- * ever one function: every one of those events means the button that is
+ * The pad's hold-to-repeat ends here too, the list's and the clock page's,
+ * and for the same reason it was ever one function: every one of those events means the button that is
  * down is no longer the button that was pressed. gui_navigate() calls this
  * BEFORE it reads a pad edge, so a fresh up or down sets the repeat back up
  * on the line after.
@@ -17281,6 +17281,7 @@ static void gui_press_disarm(Gui * const me)
     me->top_armed  = false;
     me->bot_armed  = false;
     me->pad_dir    = 0;
+    me->clock_dir  = 0;
 }
 
 /**
