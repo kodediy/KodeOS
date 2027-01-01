@@ -14,11 +14,11 @@
 #define GLOW_TURN_DEG   360.0F      /**< A whole turn. */
 #define GLOW_LINE_IN    ((float)KGUI_GLOW_W / 2.0F) /**< The middle of the line, in from the glass. */
 #define GLOW_R          ((float)KGUI_GLOW_CORNER_R - GLOW_LINE_IN) /**< The corners' radius to the middle of the line. */
-#define GLOW_STRAIGHT   ((float)((KGUI_GLOW_GLASS_W / 2) - KGUI_GLOW_CORNER_R)) /**< Half of the bottom or the top straight. */
-#define GLOW_TALL       ((float)(KGUI_GLOW_GLASS_H - (2 * KGUI_GLOW_CORNER_R))) /**< A side's straight. */
+#define GLOW_STRAIGHT   (((float)KGUI_GLOW_GLASS_W / 2.0F) - (float)KGUI_GLOW_CORNER_R) /**< Half of the bottom or the top straight. */
+#define GLOW_TALL       ((float)KGUI_GLOW_GLASS_H - (2.0F * (float)KGUI_GLOW_CORNER_R)) /**< A side's straight. */
 #define GLOW_BEND       ((GLOW_R * GLOW_PI) / 2.0F) /**< A corner. */
-#define GLOW_CX         ((float)(KGUI_GLOW_GLASS_W - KGUI_GLOW_CORNER_R)) /**< Across to the right corners' centres. */
-#define GLOW_LOW_CY     ((float)(KGUI_GLOW_GLASS_H - KGUI_GLOW_CORNER_R)) /**< Down to the bottom corner's centre. */
+#define GLOW_CX         ((float)KGUI_GLOW_GLASS_W - (float)KGUI_GLOW_CORNER_R) /**< Across to the right corners' centres. */
+#define GLOW_LOW_CY     ((float)KGUI_GLOW_GLASS_H - (float)KGUI_GLOW_CORNER_R) /**< Down to the bottom corner's centre. */
 #define GLOW_TOP_CY     ((float)KGUI_GLOW_CORNER_R) /**< Down to the top corner's centre. */
 
 /* ---- When it is due --------------------------------------------------------- */

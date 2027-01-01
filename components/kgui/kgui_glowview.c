@@ -12,6 +12,7 @@
 #include "kode_log.h"
 #include "kgui_glow.h"
 #include "kgui_icon.h"
+#include "kgui_lvgl.h"
 #include "kui.h"
 
 /** @brief Log tag: kgui's own. */
@@ -109,10 +110,12 @@ static void view_arc(lv_layer_t *layer, int32_t x, int32_t y, uint16_t radius, i
     }
     if ( left && ((float)VIEW_TURN_DEG > (to - from)) )
     {
-        float const half = (float)VIEW_LEFT_DEG + (float)VIEW_TURN_DEG;
+        float const half  = (float)VIEW_LEFT_DEG + (float)VIEW_TURN_DEG;
+        long const  begin = lroundf(half - to) % VIEW_TURN_DEG;
+        long const  end   = lroundf(half - from) % VIEW_TURN_DEG;
 
-        dsc.start_angle = (lv_value_precise_t)(lroundf(half - to) % VIEW_TURN_DEG);
-        dsc.end_angle   = (lv_value_precise_t)(lroundf(half - from) % VIEW_TURN_DEG);
+        dsc.start_angle = (lv_value_precise_t)begin;
+        dsc.end_angle   = (lv_value_precise_t)end;
     }
     lv_draw_arc(layer, &dsc);
 }
@@ -141,8 +144,9 @@ static void view_side(lv_layer_t *layer, bool left)
     for ( uint32_t i = 0U; (uint32_t)KGUI_GLOW_PIECES > i; i++ )
     {
         kgui_glow_piece_t const piece = (kgui_glow_piece_t)i;
+        uint32_t const          next  = i + 1U;
         float const             from  = kgui_glow_from(piece);
-        bool const              whole = kgui_glow_from((kgui_glow_piece_t)(i + 1U)) <= len;
+        bool const              whole = kgui_glow_from((kgui_glow_piece_t)next) <= len;
         float                   turn  = (float)VIEW_DOWN_DEG;
         kgui_glow_box_t         box;
 
@@ -184,7 +188,7 @@ static void view_side(lv_layer_t *layer, bool left)
             case KGUI_GLOW_CORNER_TOP: {
                 if ( !whole )
                 {
-                    turn = (float)(VIEW_TURN_DEG - VIEW_DOWN_DEG) - end.deg;
+                    turn = ((float)VIEW_TURN_DEG - (float)VIEW_DOWN_DEG) - end.deg;
                 }
                 view_arc(layer, in, KGUI_GLOW_CORNER_R, (uint16_t)KGUI_GLOW_CORNER_R, KGUI_GLOW_W,
                          (float)VIEW_TURN_DEG - turn, (float)VIEW_TURN_DEG, left);
@@ -201,6 +205,7 @@ static void view_side(lv_layer_t *layer, bool left)
     }
     if ( kgui_glow_length() > (len + 1.0F) )
     {
+        int32_t const half = KGUI_GLOW_W / 2;
         float const turned = end.deg + (float)VIEW_TURN_DEG;
         float       from   = 0.0F;
         float       to     = (float)VIEW_TURN_DEG;
@@ -212,7 +217,7 @@ static void view_side(lv_layer_t *layer, bool left)
             from = fmodf(turned - (float)VIEW_DOWN_DEG, (float)VIEW_TURN_DEG);
             to   = fmodf(turned + (float)VIEW_DOWN_DEG, (float)VIEW_TURN_DEG);
         }
-        view_arc(layer, x, y, (uint16_t)(KGUI_GLOW_W / 2), KGUI_GLOW_W / 2, from, to, left);
+        view_arc(layer, x, y, (uint16_t)half, half, from, to, left);
     }
 }
 
@@ -248,8 +253,9 @@ static void view_repaint(float from, float to)
     for ( uint32_t i = 0U; (uint32_t)KGUI_GLOW_PIECES > i; i++ )
     {
         kgui_glow_piece_t const piece = (kgui_glow_piece_t)i;
+        uint32_t const          next  = i + 1U;
         float const             start = kgui_glow_from(piece);
-        float const             whole = kgui_glow_from((kgui_glow_piece_t)(i + 1U)) - start;
+        float const             whole = kgui_glow_from((kgui_glow_piece_t)next) - start;
         uint32_t                parts = 1U;
 
         if ( (KGUI_GLOW_CORNER_LOW == piece) || (KGUI_GLOW_CORNER_TOP == piece) )
@@ -258,8 +264,9 @@ static void view_repaint(float from, float to)
         }
         for ( uint32_t k = 0U; parts > k; k++ )
         {
-            float const a = fmaxf(from, start + ((whole * (float)k) / (float)parts));
-            float const b = fminf(to, start + ((whole * (float)(k + 1U)) / (float)parts));
+            uint32_t const after = k + 1U;
+            float const    a     = fmaxf(from, start + ((whole * (float)k) / (float)parts));
+            float const    b     = fminf(to, start + ((whole * (float)after) / (float)parts));
 
             if ( a < b )
             {
@@ -342,7 +349,7 @@ static void view_tag_make(void)
             int32_t    wide;
 
             (void)lv_snprintf(text, sizeof(text), "%u%%", (unsigned)s_view.pct);
-            lv_text_get_size(&size, text, &kui_font_name, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            kgui_text_size(&size, text, &kui_font_name);
             wide = (2 * VIEW_TAG_PAD) + VIEW_BOLT_PX + VIEW_TAG_GAP + size.x;
             lv_obj_set_size(tag, wide, VIEW_TAG_H);
             lv_obj_set_pos(tag, (KGUI_GLOW_GLASS_W - wide) / 2, KGUI_GLOW_GLASS_H - VIEW_TAG_FOOT - VIEW_TAG_H);

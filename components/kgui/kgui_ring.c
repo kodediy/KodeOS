@@ -320,6 +320,7 @@ static void ring_glass_gone(lv_event_t *e)
     lv_free(lv_event_get_user_data(e));
 }
 
+/* cppcheck-suppress misra-c2012-8.7 ; public API of the ring module: the circle ring */
 bool kgui_ring_create(kgui_ring_t *r, lv_obj_t *parent, int32_t size,
                       int32_t width, lv_color_t col, lv_color_t track)
 {
@@ -468,6 +469,7 @@ void kgui_ring_set_color(kgui_ring_t *r, lv_color_t col)
     }
 }
 
+/* cppcheck-suppress misra-c2012-8.7 ; public API of the ring module: the circle ring */
 void kgui_ring_place(kgui_ring_t *r, int32_t x, int32_t y)
 {
     if ( (NULL != r) && (NULL != r->arc) )
