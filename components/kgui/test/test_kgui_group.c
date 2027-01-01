@@ -32,7 +32,7 @@ static const want_t s_want[TABLE_N] = {
     { "all",           "other",          "All",           "apps",    KUI_PALETTE_OFF_GREY },
     { "games",         "game",           "Games",         "games",   KUI_PALETTE_OFF_GREY },
     { "tools",         "tool",           "Tools",         "tool",    KUI_PALETTE_OFF_GREY },
-    { "communication", "communications", "Communication", "talk",    KUI_PALETTE_OFF_GREY },
+    { "communication", "communications", "Comms",         "talk",    KUI_PALETTE_OFF_GREY },
     { "wireless",      "wirelesses",     "Wireless",      "wifi",    KUI_PALETTE_OFF_GREY },
     { "creative",      "creatives",      "Creative",      "brush",   KUI_PALETTE_OFF_GREY },
     { "maker",         "makers",         "Maker",         "maker",   KUI_PALETTE_OFF_GREY },

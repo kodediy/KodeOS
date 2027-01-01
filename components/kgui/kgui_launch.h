@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /**
  * @file kgui_launch.h
- * @brief The launch of an installed app: icon flight, Ring, Tap pop, fade to black, then the run.
+ * @brief The launch of an installed app: the icon flies to the middle, the edge fills round it, the glass goes black, then the run.
  */
 #ifndef KGUI_LAUNCH_H
 #define KGUI_LAUNCH_H
@@ -21,24 +21,23 @@ extern "C" {
 /* ---- Time and size ---------------------------------------------------------- */
 
 #define KGUI_LAUNCH_FLIGHT_MS    220U  /**< The icon's flight: the motion table's. */
-#define KGUI_LAUNCH_SPIN_MS      528U  /**< The Ring turns this long before it closes: six of its positions. Tunable. */
-#define KGUI_LAUNCH_HOLD_MS      495U  /**< The Ring stands whole and green this long before the fade. */
+#define KGUI_LAUNCH_FILL_MS      528U  /**< The edge fills for this long, to KGUI_LAUNCH_FILL_PCT. Tunable. */
+#define KGUI_LAUNCH_FILL_PCT     80U   /**< What it has filled when it closes by itself (kgui_ring_done()), in percent. */
+#define KGUI_LAUNCH_HOLD_MS      165U  /**< It stands whole and green this long before the fade. */
 #define KGUI_LAUNCH_FADE_STEPS   3U    /**< Steps of the fade to black. */
 #define KGUI_LAUNCH_FADE_STEP_MS 50U   /**< Between two of them. Tunable. */
 #define KGUI_LAUNCH_DIM_STEPS    4U    /**< Steps the glass darkens in during the flight. */
-#define KGUI_LAUNCH_ICON_PX      176   /**< The icon's side in the middle of the glass, in pixels: the apocrifa's 160. Tunable. */
-#define KGUI_LAUNCH_RING_W       10     /**< The Ring's line, in pixels: the apocrifa's fine ring round a launching icon, not the glass edge's 12. */
-#define KGUI_LAUNCH_RING_GAP_PX  15    /**< From the icon's edge to the Ring's inner edge, in pixels: a Ring of 200 round the icon of 160, as in the apocrifa. */
-#define KGUI_LAUNCH_RING_PX      (KGUI_LAUNCH_ICON_PX + (2 * (KGUI_LAUNCH_RING_GAP_PX + KGUI_LAUNCH_RING_W)))  /**< The Ring's outer diameter, in pixels: the icon, the gap and the line on each side. */
-
+#define KGUI_LAUNCH_ICON_PX      176   /**< The icon's side in the middle of the glass, in pixels. Tunable. */
+#define KGUI_LAUNCH_ICON_Y       207   /**< Its middle, down: the icon and the name stand together in the middle of the glass. */
+#define KGUI_LAUNCH_NAME_Y       321   /**< The top of the app's name. */
 #define KGUI_LAUNCH_EV_RUN       0x01U /**< The fade is over: the run may be asked for. */
 
 /** @brief Where the scene is. */
 typedef enum {
     KGUI_LAUNCH_IDLE = 0,  /**< No scene. */
     KGUI_LAUNCH_FLIGHT,    /**< The icon flies to the middle. */
-    KGUI_LAUNCH_SPIN,      /**< The Ring turns. */
-    KGUI_LAUNCH_CLOSE,     /**< The Ring closes green and the icon pops. */
+    KGUI_LAUNCH_FILL,      /**< The edge fills, over the app's name. */
+    KGUI_LAUNCH_CLOSE,     /**< The edge closes green and the icon pops. */
     KGUI_LAUNCH_FADE,      /**< The glass goes black. */
     KGUI_LAUNCH_DONE       /**< Black: the run is asked for. */
 } kgui_launch_stage_t;
@@ -98,12 +97,12 @@ uint8_t kgui_launch_dim_opa(uint32_t t_ms);
 uint8_t kgui_launch_fade_opa(uint32_t t_ms);
 
 /**
- * @brief The share of the Ring that is drawn while it closes.
+ * @brief The share of the edge that is drawn while it fills.
  *
  * @param t_ms Milliseconds since the scene began.
- * @return KGUI_RING_SPIN_ARC_PCT before the close, up to KGUI_RING_FULL_PCT at its end.
+ * @return 0 before it begins, up to KGUI_LAUNCH_FILL_PCT at its end.
  */
-uint8_t kgui_launch_close_pct(uint32_t t_ms);
+uint8_t kgui_launch_fill_pct(uint32_t t_ms);
 
 /* ---- The scene -------------------------------------------------------------- */
 
@@ -115,12 +114,13 @@ uint8_t kgui_launch_close_pct(uint32_t t_ms);
  *
  * @param layer  What the scene stands on: the layer above every screen and card.
  * @param look   The app's icon.
+ * @param name   The app's name.
  * @param from   The icon where it stands now: its middle and side, on the glass.
  * @param now_ms The clock.
  * @return true when the scene stands; false when LVGL had no room, and
  *         nothing is left on the glass.
  */
-bool kgui_launch_begin(lv_obj_t *layer, const kgui_icon_spec_t *look,
+bool kgui_launch_begin(lv_obj_t *layer, const kgui_icon_spec_t *look, const char *name,
                        const kgui_grow_icon_t *from, uint32_t now_ms);
 
 /**
@@ -161,7 +161,7 @@ bool kgui_launch_stoppable(void);
 /**
  * @brief The stage's word, for `gui_info` and the log.
  *
- * @return "idle", "flight", "ring", "close", "fade" or "done".
+ * @return "idle", "flight", "fill", "close", "fade" or "done".
  */
 const char *kgui_launch_word(void);
 

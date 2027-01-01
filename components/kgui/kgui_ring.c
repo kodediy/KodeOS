@@ -310,6 +310,17 @@ static uint8_t ring_spin_pos(const kgui_ring_t *r, uint32_t turned_ms)
     return pos;
 }
 
+/**
+ * @brief A glass ring's objects are deleted: its path's memory goes too.
+ *
+ * @param e The root's delete event, with the memory as its user data.
+ */
+static void ring_glass_gone(lv_event_t *e)
+{
+    lv_free(lv_event_get_user_data(e));
+}
+
+/* cppcheck-suppress misra-c2012-8.7 ; public API of the ring module: the circle ring */
 bool kgui_ring_create(kgui_ring_t *r, lv_obj_t *parent, int32_t size,
                       int32_t width, lv_color_t col, lv_color_t track)
 {
@@ -413,6 +424,7 @@ static bool ring_make_glass(kgui_ring_t *r, lv_obj_t *parent, int32_t width, int
                     lv_obj_set_hidden(g->dot, true);
                     ring_glass_build(g, (float)margin + ((float)width / 2.0F));
                     r->glass = g;
+                    (void)lv_obj_add_event_cb(g->root, ring_glass_gone, LV_EVENT_DELETE, g);
                     ring_reset(r);
                     ok = true;
                 }
@@ -457,6 +469,7 @@ void kgui_ring_set_color(kgui_ring_t *r, lv_color_t col)
     }
 }
 
+/* cppcheck-suppress misra-c2012-8.7 ; public API of the ring module: the circle ring */
 void kgui_ring_place(kgui_ring_t *r, int32_t x, int32_t y)
 {
     if ( (NULL != r) && (NULL != r->arc) )
@@ -479,6 +492,25 @@ void kgui_ring_show(kgui_ring_t *r, bool show)
     {
         /* Not made. */
     }
+}
+
+bool kgui_ring_on_glass(const kgui_ring_t *r)
+{
+    bool seen = false;
+
+    if ( NULL != r->arc )
+    {
+        seen = lv_obj_is_visible(r->arc);
+    }
+    else if ( NULL != r->glass )
+    {
+        seen = lv_obj_is_visible(r->glass->root);
+    }
+    else
+    {
+        /* Not made. */
+    }
+    return seen;
 }
 
 void kgui_ring_cancel(kgui_ring_t *r)
